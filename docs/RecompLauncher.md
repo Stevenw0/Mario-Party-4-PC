@@ -7,6 +7,8 @@ MP4 checks the disc header and revision. No full-disc checksums are declared.
 
 ## Launch choices
 
+RecompLauncher opens the MP4 menu by default. Choose **Game → Start in → Local game** to go straight into the game. With manual launch options, append `--direct` to the managed command or run `MP4.exe --play` with a saved disc.
+
 - Run MP4.exe without arguments for the usual menu.
 - Run `MP4.exe --play --game "D:\Games\My disc.ciso"` for local play. Omit --game to reuse a saved disc.
 - Add `--menu` to open MP4 with that disc for private rooms, controller mapping or minigames.

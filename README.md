@@ -45,7 +45,7 @@ The Windows troubleshooting guide and historical test notes are in French.
 
 ## RecompLauncher preview
 
-This branch includes an [experimental Windows integration](docs/RecompLauncher.md). It supports direct local play or the MP4 menu for private rooms. The manifest has passed schema validation. Installation, updates and save restoration through RecompLauncher still need testing.
+This branch includes an [experimental Windows integration](docs/RecompLauncher.md). Play opens the MP4 menu by default. Choose **Game → Start in → Local game** for direct play. The manifest has passed schema validation. Installation, updates and save restoration through RecompLauncher still need testing.
 
 ## Launcher languages
 

@@ -11,17 +11,22 @@ sealed partial class Deck {
             string value=parts.Length==2?parts[1]:key=="--game" && i+1<args.Length?args[++i]:"";
             bool valid=key switch{
                 "--game"=>!string.IsNullOrWhiteSpace(value),
-                "--menu"=>parts.Length==1,
+                "--menu" or "--direct"=>parts.Length==1,
                 "--rules"=>value is "classic" or "chaos" or "ultimate",
                 "--fullscreen" or "--fxaa" or "--vsync"=>value is "on" or "off",
                 "--scale"=>value is "0" or "1" or "2" or "3" or "4",
                 "--language"=>Array.IndexOf(GameDisc.Languages,value)>=0,
                 _=>false
             };
+            // Older profiles may append --menu to the new default launch arguments.
+            if(valid && key=="--menu" && options.ContainsKey(key))continue;
             if(!valid || !options.TryAdd(key,value))throw new ArgumentException("Invalid or repeated MP4 option: "+key);
         }
         return options;
     }
+
+    internal static bool OpenMenu(Dictionary<string,string> options)=>
+        options.ContainsKey("--menu") && !options.ContainsKey("--direct");
 
     internal static int Play(string[] args){
         var options=PlayOptions(args);
@@ -29,6 +34,7 @@ sealed partial class Deck {
         string path=options.TryGetValue("--game",out var input)
             ?Path.GetFullPath(input,Environment.GetEnvironmentVariable("MP4_CALLER_DIR")??Environment.CurrentDirectory)
             :(string)Read(Path.Combine(dir,"profile","config.json"))["backend.isoPath"];
+        if(OpenMenu(options) && !options.ContainsKey("--game") && !ValidDisc(path))return Run();
         if(!ValidDisc(path))throw new InvalidDataException("Select a Mario Party 4 USA or Europe Rev. 0 ISO or CISO.");
         var deck=new Deck(dir);
         deck.SelectDisc(path);
@@ -50,7 +56,7 @@ sealed partial class Deck {
                     break;
             }
         }
-        if(options.ContainsKey("--menu")){
+        if(OpenMenu(options)){
             deck.Save(false);
             if(options.ContainsKey("--rules"))ModesConfig.Remember(dir,deck.mode);
             return Run(new Deck(dir));

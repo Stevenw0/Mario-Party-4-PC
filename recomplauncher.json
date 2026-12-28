@@ -31,26 +31,27 @@
     ],
     "args": [
       "--play",
-      "--game={input:game}"
+      "--game={input:game}",
+      "--menu"
     ],
-    "opens": "game"
+    "opens": "launcher"
   },
   "settings": [
     {
       "id": "launch",
       "label": "Start in",
       "group": "Game",
-      "help": "Open the MP4 menu to host or join a room, configure controls or select a minigame.",
+      "help": "Start in the MP4 menu for online rooms, settings and minigames. Choose Local game to skip the menu.",
       "in": "args",
       "choices": [
         {
-          "label": "Local game",
+          "label": "MP4 menu",
           "args": []
         },
         {
-          "label": "MP4 menu",
+          "label": "Local game",
           "args": [
-            "--menu"
+            "--direct"
           ]
         }
       ]

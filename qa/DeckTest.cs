@@ -78,6 +78,10 @@ sealed partial class Deck {
         Check(!pads.ContainsKey(id),"SDL hot unplug");
     }
     [STAThread] static void Main(){
+        Check(OpenMenu(PlayOptions(["--play","--menu"])),"RecompLauncher menu default");
+        Check(OpenMenu(PlayOptions(["--play","--menu","--menu"])),"saved menu option");
+        Check(!OpenMenu(PlayOptions(["--play","--menu","--direct"])),"direct play override");
+        Check(!OpenMenu(PlayOptions(["--play"])),"standalone direct play");
         const string image=@"D:\Games & mods\Été = 4.ciso";
         Check(PlayOptions(["--play","--game="+image,"--menu"])["--game"]==image,"Easy Setup path");
         Check(PlayOptions(["--play","--game",image])["--game"]==image,"separate game argument");
