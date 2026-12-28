@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 * RecompLauncher opens the MP4 menu by default. Local game remains available under Start in.
 
-## 0.1.0 preview 2 · Unreleased
+## 0.1.0
 
 * RecompLauncher manifest for Windows x64 with local play and MP4 menu entry points.
 * Direct launch through `MP4.exe --play`, with an optional ISO or CISO path.

@@ -8,7 +8,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $runtimePath=(Resolve-Path $Runtime).Path
 $out=[IO.Directory]::CreateDirectory($OutputDirectory).FullName
-$name="MP4-$Version-windows-x64"
+$name="Mario-Party-4-PC-v$Version-Windows-x64"
 $stage=Join-Path $out $name
 $zip="$stage.zip"
 if((Test-Path $stage) -or (Test-Path $zip) -or (Test-Path "$zip.sha256")){throw 'Choose a new version or empty output directory.'}

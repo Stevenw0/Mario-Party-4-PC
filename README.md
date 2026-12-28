@@ -2,7 +2,7 @@
 
 # 🎲 Mario Party 4 PC ⭐
 
-![Windows x64](https://img.shields.io/badge/Windows-x64-2454bd) [![Preview](https://img.shields.io/badge/version-0.1.0%20preview-ffcf43)](CHANGELOG.md) [![MIT](https://img.shields.io/badge/license-MIT-158067)](LICENSE)
+![Windows x64](https://img.shields.io/badge/Windows-x64-2454bd) [![Preview](https://img.shields.io/badge/version-0.1.1-ffcf43)](CHANGELOG.md) [![MIT](https://img.shields.io/badge/license-MIT-158067)](LICENSE)
 
 **6 boards · 60 minigames · 5 launcher languages · Up to 4 players**
 
@@ -26,7 +26,7 @@ An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/part
 
 | Platform | Status |
 | --- | --- |
-| 🟢 **Windows x64** | Choose the **MP4-…-windows-x64.zip** asset when available on the [Releases page](https://github.com/Stevenw0/Mario-Party-4-PC/releases), or [build from source](docs/Compilation.md). |
+| 🟢 **Windows x64** | Choose the **Mario-Party-4-PC-v0.1.1-Windows-x64.zip** asset on the [Releases page](https://github.com/Stevenw0/Mario-Party-4-PC/releases), or [build from source](docs/Compilation.md). |
 | 🟠 **Linux x86-64** | **Experimental and out of date.** The Linux port is still in early development. Older builds use a different network protocol. Crossplay with the current Windows build has yet to be verified. [Linux notes](linux/README.md) |
 
 The Windows troubleshooting guide and historical test notes are in French.

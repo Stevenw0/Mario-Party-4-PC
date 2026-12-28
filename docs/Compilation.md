@@ -66,7 +66,7 @@ From a new PowerShell session at the repository root, run the launcher tests and
 
 ```powershell
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
-./windows/Package.ps1 -Version 0.1.0-preview.1 -OutputDirectory D:\Builds
+./windows/Package.ps1 -Version 0.1.1-local.1 -OutputDirectory D:\Builds
 ```
 
 Open MP4.exe in the staged folder. Select your own USA or Europe Rev. 0 disc. See [manifest validation](RecompLauncher.md) for ZIP checks. The Windows build has been tested from a clean source checkout with locally cached dependencies. A first build that downloads every dependency still needs verification.

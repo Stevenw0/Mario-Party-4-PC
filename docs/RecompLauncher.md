@@ -29,10 +29,10 @@ After Build.ps1 has staged the native runtime in partyboard/build/install, run P
 Choose a fresh version or output directory. Review windows/runtime-files.txt whenever native dependencies change.
 
 ```powershell
-./windows/Package.ps1 -Version 0.1.0-local.1 -OutputDirectory D:\Builds
+./windows/Package.ps1 -Version 0.1.1-local.1 -OutputDirectory D:\Builds
 python -m pip install jsonschema
 curl.exe -fsSL https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/recomplauncher.schema.json -o D:\Builds\schema.json
-python qa/check-recomplauncher.py D:\Builds\MP4-0.1.0-local.1-windows-x64.zip D:\Builds\schema.json --public
+python qa/check-recomplauncher.py D:\Builds\Mario-Party-4-PC-v0.1.1-local.1-Windows-x64.zip D:\Builds\schema.json --public
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
 ```
 
