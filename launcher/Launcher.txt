@@ -1,0 +1,42 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Windows.Forms;
+using System.Threading;
+static class Launcher {
+    [STAThread] static int Main(string[] args) {
+        string path=AppDomain.CurrentDomain.BaseDirectory;
+        string dotnet=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"dotnet","dotnet.exe");
+        bool check=args.Length==1 && args[0]=="--check";
+        using(var mutex=new Mutex(false,@"Local\PartyBoardOnline5")) {
+            bool taken;
+            try {taken=mutex.WaitOne(0);} catch(AbandonedMutexException){taken=true;}
+            if(!taken) {if(!check)MessageBox.Show("Le salon est déjà ouvert.");return 2;}
+            try{
+                if(!File.Exists(dotnet) || !Directory.Exists(Path.Combine(Path.GetDirectoryName(dotnet),"shared","Microsoft.WindowsDesktop.App"))){
+                    throw new Exception("Le runtime .NET Desktop 10 x64 est nécessaire.");
+                }
+                var start=new ProcessStartInfo(dotnet,"Online.dll");
+                bool play=args.Length>0 && args[0]=="--play";
+                if(play || check){
+                    foreach(string arg in args){
+                        // No embedded quotes or trailing directory separators in a file argument.
+                        if(arg.Contains("\"") || arg.EndsWith("\\"))throw new ArgumentException("Invalid argument.");
+                        start.Arguments+=" \""+arg+"\"";
+                    }
+                    start.EnvironmentVariables["MP4_CALLER_DIR"]=Environment.CurrentDirectory;
+                }
+                start.WorkingDirectory=path;
+                start.UseShellExecute=false;
+                start.CreateNoWindow=true;
+                using(var p=Process.Start(start)){
+                    p.WaitForExit();
+                    if(play)return p.ExitCode;
+                    if(p.ExitCode!=0) throw new Exception("Le lanceur s’est arrêté. Vérifiez .NET Desktop 10 x64 et les fichiers du dossier MP4.");
+                }
+                return 0;
+            } catch(Exception e){if(!check)MessageBox.Show(e.Message,"Mario Party 4 PC");return 1;}
+            finally {mutex.ReleaseMutex();}
+        }
+    }
+}

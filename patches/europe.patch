@@ -1,0 +1,34 @@
+--- a/src/port/version.cpp
++++ b/src/port/version.cpp
+@@ -33,5 +33,6 @@
+         gameVersion = diskId.gameVersion == 0 ? GameVersion::UsaRev0 : GameVersion::UsaRev1;
+     } else if (game == "GMPP") {
+-        gameVersion = GameVersion::PalRev2;
++        gameVersion = diskId.gameVersion == 0 ? GameVersion::PalRev0 :
++                      diskId.gameVersion == 1 ? GameVersion::PalRev1 : GameVersion::PalRev2;
+     } else {
+         // TODO: Handle remaining valid versions.
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -134,5 +134,12 @@
+      if (partyboard_version_is_pal()) {
+          if(SystemInitF == FALSE) {
+-             GwLanguage = LanguageBootGet();
++             // OS language indices put Spanish before Italian. The message banks do not.
++             static const s16 languages[] = {1,2,3,5,4};
++             int selected = OSGetLanguage();
++             if (selected >= 0 && selected < 5) {
++                 GwLanguage = GwLanguageSave = languages[selected];
++             } else {
++                 GwLanguage = LanguageBootGet();
++             }
+              if(GwLanguage == -1) {
+                  if(LanguageMenuExec()) {
+--- a/src/game/window.c
++++ b/src/game/window.c
+@@ -1390,4 +1390,5 @@
+ #endif
+ #endif
++    OSReport("Message bank %s\n", mess_path);
+     dvd_mess = HuDvdDataRead(mess_path);
+     messDataPtr = HuMemDirectMalloc(HEAP_SYSTEM, DirDataSize);

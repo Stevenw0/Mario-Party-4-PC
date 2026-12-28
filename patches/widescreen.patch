@@ -1,0 +1,228 @@
+--- a/src/port/display.hpp
++++ b/src/port/display.hpp
+@@ -6,9 +6,10 @@
+
+ namespace partyboard::display {
+ struct Preset { int width, height; const char *label; };
+-inline constexpr std::array<Preset, 6> sizes{{
++inline constexpr std::array<Preset, 9> sizes{{
+     {1280, 960, "1280 x 960"}, {640, 480, "640 x 480"}, {960, 720, "960 x 720"},
+-    {1280, 720, "1280 x 720"}, {1600, 900, "1600 x 900"}, {1920, 1080, "1920 x 1080"}
++    {1280, 720, "1280 x 720"}, {1600, 900, "1600 x 900"}, {1920, 1080, "1920 x 1080"},
++    {1280, 800, "1280 x 800"}, {2560, 1440, "2560 x 1440"}, {3840, 2160, "3840 x 2160"}
+ }};
+
+ inline int selected() {
+--- a/include/port/settings.h
++++ b/include/port/settings.h
+@@ -58,6 +58,7 @@
+         ConfigVar<bool> msaa4x;
+         ConfigVar<bool> enableVsync;
+         ConfigVar<bool> lockAspectRatio;
++        ConfigVar<int> wideMode;
+         ConfigVar<bool> enableFpsOverlay;
+         ConfigVar<int> fpsOverlayCorner;
+     } video;
+@@ -140,6 +141,7 @@
+
+ CARDFileType partyboard_settings_card_file_type(void);
+ bool partyboard_settings_enableTurboKeybind(void);
++int partyboard_wide_mode(void);
+ bool partyboard_settings_skipBootSequence(void);
+ bool partyboard_settings_unlock_all_minigames(void);
+ bool partyboard_settings_unlock_bowsers_gnarly_party(void);
+--- a/src/port/settings.cpp
++++ b/src/port/settings.cpp
+@@ -10,6 +10,7 @@
+         .msaa4x {"video.msaa4x", false},
+         .enableVsync {"video.enableVsync", true},
+         .lockAspectRatio {"video.lockAspectRatio", true},
++        .wideMode {"video.wideMode", 0},
+         .enableFpsOverlay {"game.enableFpsOverlay", false},
+         .fpsOverlayCorner {"game.fpsOverlayCorner", 0},
+     },
+@@ -88,6 +89,7 @@
+     Register(g_userSettings.video.msaa4x);
+     Register(g_userSettings.video.enableVsync);
+     Register(g_userSettings.video.lockAspectRatio);
++    Register(g_userSettings.video.wideMode);
+     Register(g_userSettings.video.enableFpsOverlay);
+     Register(g_userSettings.video.fpsOverlayCorner);
+
+@@ -139,6 +141,11 @@
+     return (CARDFileType)partyboard::getSettings().backend.cardFileType.getValue();
+ }
+
++int partyboard_wide_mode(void) {
++    auto &video = partyboard::getSettings().video;
++    return video.lockAspectRatio.getValue() ? video.wideMode.getValue() : 3;
++}
++
+ bool partyboard_settings_enableTurboKeybind(void)
+ {
+     return partyboard::getSettings().game.enableTurboKeybind;
+--- a/src/port/config.cpp
++++ b/src/port/config.cpp
+@@ -205,6 +205,9 @@
+         return;
+     }
+
++    // Keep an explicit legacy aspect preference until the user selects Auto.
++    if (j.contains("video.lockAspectRatio") && !j.contains("video.wideMode"))
++        j["video.wideMode"] = 1;
+     for (const auto& el : j.items()) {
+         const auto& key = el.key();
+         auto configVar = RegisteredConfigVars.find(key);
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -442,6 +442,7 @@
+         });
+         leftPane.register_control(leftPane.add_button("Native fullscreen (4:3)").on_pressed([] {
+             getSettings().video.lockAspectRatio.setValue(true);
++            getSettings().video.wideMode.setValue(1);
+             AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
+             if (!VIGetWindowFullscreen()) display::toggle();
+             config::Save();
+@@ -457,12 +458,27 @@
+                 .helpText = "Synchronizes the frame rate to your monitor's refresh rate.",
+                 .onChange = [](bool value) { aurora_enable_vsync(value); },
+             });
+-        config_bool_select(leftPane, rightPane, getSettings().video.lockAspectRatio,
+-            {
+-                .key = "Lock 4:3 Aspect Ratio",
+-                .helpText = "Lock the game's aspect ratio to the original.",
+-                .onChange = [](bool value) { AuroraSetViewportPolicy(value ? AURORA_VIEWPORT_FIT : AURORA_VIEWPORT_STRETCH); },
+-            });
++        static const char *formats[] = {"Auto", "Original 4:3", "Force wide (local)", "Stretch (legacy)"};
++        leftPane.register_control(leftPane.add_select_button({
++            .key = "Aspect Ratio",
++            .getValue = [] {
++                int n = partyboard_wide_mode();
++                return Rml::String(formats[n >= 0 && n < 4 ? n : 1]);
++            },
++            .isModified = [] { return partyboard_wide_mode() != 0; },
++        }), rightPane, [](Pane &pane) {
++            for (int n=0; n<4; ++n) {
++                pane.add_button({
++                    .text = formats[n],
++                    .isSelected = [n] { return partyboard_wide_mode() == n; },
++                }).on_pressed([n] {
++                    getSettings().video.wideMode.setValue(n == 3 ? 1 : n);
++                    getSettings().video.lockAspectRatio.setValue(n != 3);
++                    config::Save();
++                });
++            }
++            pane.add_text("Auto: Slime Time in 16:9 or 16:10. Force wide tests other scenes locally up to 21:9. Online always uses the supported scene list.");
++        });
+         config_bool_select(leftPane, rightPane, getSettings().game.pauseOnFocusLost,
+             {
+                 .key = "Pause on Focus Lost",
+--- a/src/port/ui/preset.cpp
++++ b/src/port/ui/preset.cpp
+@@ -16,6 +16,7 @@
+     {
+         auto &s = getSettings();
+         s.video.lockAspectRatio.setValue(true);
++        s.video.wideMode.setValue(1);
+         s.game.enableAchievementToasts.setValue(false);
+         s.game.enableControllerToasts.setValue(false);
+         s.game.internalResolutionScale.setValue(1);
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -40,6 +40,34 @@
+ bool PartyBoard_RestartRequested = FALSE;
+
+ bool disableFrameLimiter = FALSE;
++#include <dolphin/gx/GXAurora.h>
++
++// Keep logical camera coordinates and inputs unchanged. Only the main
++// presentation pass consumes this frame's horizontal expansion factor.
++float PBViewWidth = 1.0f;
++static void UpdateViewWidth(int online) {
++    const int mode = partyboard_wide_mode();
++    const int supported = omcurovl == DLL_m402dll;
++    const int force = mode == 2 && !online;
++    float width = 1.0f;
++    if (force || ((mode == 0 || mode == 2) && supported)) {
++        AuroraWindowSize size = aurora_get_window_size();
++        if (size.native_fb_height && size.native_fb_width) {
++            float aspect = (float)size.native_fb_width / size.native_fb_height;
++            if ((force && aspect > 4.0f/3.0f && aspect <= 2.4f) ||
++                (aspect > 1.59f && aspect < 1.61f) ||
++                (aspect > 1.77f && aspect < 1.79f))
++                width = aspect * 0.75f;
++        }
++    }
++    PBViewWidth = width;
++    static int lastPolicy = -1;
++    AuroraViewportPolicy policy = width > 1.0f || mode == 3 ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT;
++    if (lastPolicy != (int)policy) {
++        AuroraSetViewportPolicy(policy);
++        lastPolicy = (int)policy;
++    }
++}
+ #endif
+
+ extern FileListEntry _ovltbl[];
+@@ -167,6 +195,7 @@
+
+         HuPerfBegin(2);
+ #ifdef TARGET_PC
++        UpdateViewWidth(online);
+         aurora_begin_frame();
+ #endif
+         HuSysBeforeRender();
+--- a/src/game/hsfman.c
++++ b/src/game/hsfman.c
+@@ -1296,6 +1296,10 @@
+
+     temp_r31 = &Hu3DCamera[arg0];
+     C_MTXPerspective(sp10, temp_r31->fov, temp_r31->aspect, temp_r31->nnear, temp_r31->ffar);
++#ifdef TARGET_PC
++    extern float PBViewWidth;
++    sp10[0][0] /= PBViewWidth;
++#endif
+     GXSetProjection(sp10, GX_PERSPECTIVE);
+     if (RenderMode->field_rendering != 0) {
+         GXSetViewportJitter(temp_r31->viewportX, temp_r31->viewportY, temp_r31->viewportW, temp_r31->viewportH, temp_r31->viewportNear, temp_r31->viewportFar, VIGetNextField());
+--- a/src/game/hsfdraw.c
++++ b/src/game/hsfdraw.c
+@@ -404,6 +404,10 @@
+     fovTan = sind(cameraP->fov * 0.5) / cosd(cameraP->fov * 0.5);
+     cameraH = fovTan * z;
+     cameraW = HU_DISP_ASPECT * cameraH;
++#ifdef TARGET_PC
++    extern float PBViewWidth;
++    cameraW *= PBViewWidth;
++#endif
+     cameraW = radius + ABS(cameraW);
+     cameraH = radius + ABS(cameraH);
+     if (ABS(x) < cameraW && ABS(y) < cameraH) {
+--- a/src/game/sprput.c
++++ b/src/game/sprput.c
+@@ -29,6 +29,11 @@
+     bmpCCIdx = 0;
+     GXInvalidateTexAll();
+     MTXOrtho(proj, 0, HU_DISP_HEIGHT, 0, HU_DISP_WIDTH, 0, 10);
++#ifdef TARGET_PC
++    extern float PBViewWidth;
++    proj[0][0] /= PBViewWidth;
++    proj[0][3] /= PBViewWidth;
++#endif
+     GXSetProjection(proj, GX_ORTHOGRAPHIC);
+     if(RenderMode->field_rendering) {
+         GXSetViewportJitter(0, 0, HU_FB_WIDTH, HU_FB_HEIGHT, 0, 1, VIGetNextField());
+--- a/src/game/window.c
++++ b/src/game/window.c
+@@ -408,6 +408,11 @@
+         group = &HuSprGrpData[window->group];
+         GXInvalidateTexAll();
+         C_MTXOrtho(proj, 0.0f, HU_DISP_HEIGHTF, 0.0f, HU_DISP_WIDTHF, 0.0f, 10.0f);
++#ifdef TARGET_PC
++    extern float PBViewWidth;
++        proj[0][0] /= PBViewWidth;
++        proj[0][3] /= PBViewWidth;
++#endif
+         GXSetProjection(proj, GX_ORTHOGRAPHIC);
+         GXClearVtxDesc();
+         GXSetVtxDesc(GX_VA_POS, GX_DIRECT);

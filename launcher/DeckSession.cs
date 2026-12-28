@@ -1,0 +1,362 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+sealed partial class Deck {
+    string directory="";
+    void BrowseDisc(){
+        directory="";
+        Go("files");
+    }
+#if !LINUX
+    static System.Windows.Forms.OpenFileDialog DiscDialog(string title,string current){
+        var picker=new System.Windows.Forms.OpenFileDialog{
+            Title=title,Filter="GameCube (*.iso, *.ciso)|*.iso;*.ciso",
+            CheckFileExists=true,Multiselect=false,RestoreDirectory=true,
+            AddToRecent=false
+        };
+        string dir=Path.GetDirectoryName(current);
+        if(Directory.Exists(dir))picker.InitialDirectory=dir;
+        return picker;
+    }
+    Func<string,string,string> pickDisc=(title,current)=>{
+        using var picker=DiscDialog(title,current);
+        return picker.ShowDialog()==System.Windows.Forms.DialogResult.OK?picker.FileName:null;
+    };
+#endif
+    void ChooseDisc(){
+#if !LINUX
+        if(OperatingSystem.IsWindows() && !usingPad){
+            dirty=true;
+            string file;
+            try{
+                file=pickDisc(T("Choisir un disque","Select disc")+" · Mario Party 4 (USA / Europe Rev. 0)",disc);
+            }catch(Exception e) when(e is System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or InvalidOperationException){
+                BrowseDisc();
+                message=T("Fenêtre Windows indisponible. Choisissez un dossier.","Windows dialog unavailable. Choose a folder.");
+                return;
+            }
+            if(file==null)return;
+            if(Path.GetExtension(file).ToLowerInvariant() is not (".iso" or ".ciso") || !ValidDisc(file)){
+                Error(T("Disque USA ou Europe Rev. 0 requis.","USA or Europe Rev. 0 disc required."));
+                return;
+            }
+            SelectDisc(file);
+            if(page=="home"){
+                Save(false);
+                message=T("Disque enregistré.","Disc saved.");
+            }else if(SettingsArea=="general"){
+                // The language option appears only on European discs.
+                message=T("Disque sélectionné. Pensez à enregistrer.","Disc selected. Remember to save changes.");
+            }
+            Rebuild();
+            if(SettingsArea=="general"){
+                index=Math.Max(0,rows.FindIndex(row=>row.Label==T("Disque du jeu","Game disc")));
+                Scroll();
+            }
+            return;
+        }
+#endif
+        BrowseDisc();
+    }
+    void Files(){
+        bool importing=page=="import";
+        title=importing?T("Importer un tour","Import turn"):T("Choisir un disque","Select disc");
+        if(directory==""){
+            if(importing && Directory.Exists(Path.Combine(profile,"Exports")))
+                Add("Exports","",profile,()=>Browse(Path.Combine(profile,"Exports")));
+            Add(T("Dossier personnel","Home folder"),"","",()=>Browse(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+            foreach(string drive in Directory.GetLogicalDrives())Add(drive,"","",()=>Browse(drive));
+        }else{
+            Add("..","",directory,()=>Browse(Directory.GetParent(directory)?.FullName??""));
+            foreach(var dir in Directory.EnumerateDirectories(directory).OrderBy(f=>f,StringComparer.OrdinalIgnoreCase))
+                Add(Path.GetFileName(dir),">",dir,()=>Browse(dir));
+            foreach(var file in Directory.EnumerateFiles(directory).Where(f=>importing?Path.GetExtension(f).Equals(".mp4turn",StringComparison.OrdinalIgnoreCase):Path.GetExtension(f).ToLowerInvariant() is ".iso" or ".ciso"))
+                Add(Path.GetFileName(file),importing?T("Tour","Turn"):"ISO",file,()=>{
+                    if(importing){
+                        var t=Room.Import(folder,file,Room.Policy(folder).slot);
+                        RefreshSaves();slotFilter=t.Slot;Back();
+                        index=previews.First(x=>x.Value.Key==t.Key).Key;
+                        message=T("Tour importé.","Turn imported.");return;
+                    }
+                    if(!ValidDisc(file))throw new InvalidDataException(T("Disque USA ou Europe Rev. 0 requis.","USA or Europe Rev. 0 disc required."));
+                    SelectDisc(file);Back();
+                });
+        }
+    }
+    void Browse(string next){
+        string old=directory;directory=next;index=first=0;
+        try{Rebuild();}catch{directory=old;Rebuild();throw;}
+    }
+    static readonly string[] sizes={"1280 × 960","640 × 480","960 × 720","1280 × 720","1600 × 900","1920 × 1080","1280 × 800","2560 × 1440","3840 × 2160",
+        "1440 × 900","1680 × 1050","1920 × 1200","1680 × 720","2560 × 1080","3440 × 1440"};
+    // Profiles are inferred from the live values so a manual edit cannot leave a stale label.
+    static readonly (int Scale,int AF,int Density,bool Smooth,bool Fxaa,bool Msaa)[] qualityLevels={
+        (1,1,50,false,false,false),
+        (2,4,75,true,true,false),
+        (3,8,100,true,true,false),
+        (4,16,100,true,false,true)
+    };
+    int QualityIndex()=>Array.IndexOf(qualityLevels,(
+        (int?)settings["game.internalResolutionScale"]??0,(int?)settings["video.anisotropy"]??0,
+        (int?)settings["video.effectDensity"]??100,(bool?)settings["video.smoothShadows"]??true,
+        (bool?)settings["video.fxaa"]??false,(bool?)settings["video.msaa4x"]??false));
+    void ApplyQuality(int i){
+        var q=qualityLevels[i];
+        settings["game.internalResolutionScale"]=q.Scale;
+        settings["video.anisotropy"]=q.AF;
+        settings["video.effectDensity"]=q.Density;
+        settings["video.smoothShadows"]=q.Smooth;
+        settings["video.fxaa"]=q.Fxaa;
+        settings["video.msaa4x"]=q.Msaa;
+    }
+    void QualityMenu(){
+        int q=QualityIndex();
+        string[] labels={T("Faible","Low"),T("Moyen","Medium"),T("Élevé","High"),"Ultra"};
+        SelectList(T("Qualité graphique","Graphics quality"),labels,q,ApplyQuality,
+            T("Règle le rendu, les filtres et les effets. Ultra utilise le MSAA 4× et demande davantage de mémoire vidéo.",
+              "Sets resolution, filtering and effects. Ultra uses 4× MSAA and requires more video memory."),T("Personnalisé","Custom"));
+        var gpu=GraphicsAdapter.Current.Value;
+        if(gpu!=null){
+            string info=gpu.Name+" · "+gpu.MemoryMiB+T(" Mio dédiés."," MiB dedicated.");
+            Add(T("Profil conseillé","Recommended preset"),labels[gpu.Recommended],
+                info+T(" Estimation par mémoire vidéo. Validez pour appliquer."," Based on video memory. Confirm to apply."),
+                ()=>Ask(T("Appliquer le profil ","Apply preset ")+labels[gpu.Recommended]+" ?",()=>ApplyQuality(gpu.Recommended)));
+        }
+        void Steps(string key,string label,int[] values,int fallback,Func<int,string> format,string help){
+            int n=Array.IndexOf(values,(int?)settings[key]??fallback);
+            if(n<0)n=Array.IndexOf(values,fallback);
+            SelectList(label,values.Select(format).ToArray(),n,i=>settings[key]=values[i],help);
+        }
+        Steps("video.anisotropy",T("Filtrage anisotrope","Anisotropic filtering"),new[]{0,1,2,4,8,16},0,
+            v=>v==0?T("Original","Original"):v+"×",
+            T("Améliore les textures vues de biais. 1× désactive le filtrage anisotrope.","Sharpens angled textures. 1× disables anisotropic filtering."));
+        Steps("video.effectDensity",T("Particules","Particles"),new[]{50,75,100},100,v=>v+" %",
+            T("Densité des effets décoratifs des personnages. Les indicateurs restent visibles.",
+              "Character effect density. Status symbols remain visible."));
+    }
+    bool maximizeGame,savedMaximize;
+    string SettingsArea=>page=="settings"?section:page;
+    void Settings(string area=null){
+        area??=page;
+        if(page!="settings")title=page switch{"general"=>T("Général","General"),"display"=>T("Affichage","Display"),"input"=>T("Manettes","Controllers"),"tools"=>T("Restauration","Restore"),_=>"Audio"};
+        void Toggle(string key,string name,bool def=false){
+            bool value=(bool?)settings[key]??def;
+            SwitchList(name,value,v=>settings[key]=v,Tip(key));
+        }
+        void Choice(string key,string name,string[] choices){
+            int n=Math.Clamp((int?)settings[key]??0,0,choices.Length-1);
+            SelectList(name,choices,n,i=>settings[key]=i,Tip(key));
+        }
+        void Level(string key,string name,int def=100,int min=0){
+            int n=(int?)settings[key]??def;
+            var levels=Enumerable.Range(0,(100-min)/5+1).Select(i=>min+i*5).Append(Math.Clamp(n,min,100)).Distinct().Order().ToArray();
+            SelectList(name,levels.Select(i=>i+(min==0?" %":" ms")).ToArray(),Array.IndexOf(levels,Math.Clamp(n,min,100)),i=>settings[key]=levels[i],Tip(min==0?"volume":"buffer"));
+        }
+        string hint=T("Appliqué au prochain lancement du jeu.","Applied at the next game launch.");
+        if(page!="settings")Add(T("Enregistrer","Save changes"),"",hint,()=>{Save(false);message=T("Réglages enregistrés.","Settings saved.");});
+        if(SettingsArea=="general"){
+            SelectList(T("Langue du lanceur","Launcher language"),languageOrder.Select(i=>GameDisc.Languages[i]).ToArray(),Array.IndexOf(languageOrder,uiLanguage),i=>ChangeLanguage(i-Array.IndexOf(languageOrder,uiLanguage)),T("Change aussi les titres des mini-jeux du disque Europe.","Also changes minigame titles on the European disc."));
+            SelectList(T("Thème","Theme"),new[]{T("Sombre","Dark"),T("Clair","Light")},light?1:0,n=>{light=n==1;Preferences();},Tip("theme"));
+            SwitchList(T("Navigation lente","Slow navigation"),slow,v=>{slow=v;Preferences();},
+                T("Ralentit le défilement lorsque vous maintenez une direction.","Slower scrolling while holding a direction."));
+            SelectList(T("Région du jeu","Game region"),new[]{"USA",T("Europe","Europe")},European?1:region=="USA"?0:-1,n=>ChangeRegion(n==1?"EUR":"USA"),
+                T("Change de disque. Les cartes mémoire USA et Europe sont séparées.","Switch discs. USA and Europe use separate memory cards."),"—");
+            if(European)SelectList(T("Langue du jeu","Game language"),GameDisc.Languages,GameDisc.Language(settings),
+                lang=>{
+                    settings["game.language"]=lang;
+                    titleOverrideFor=-1;
+                },
+                T("Textes du disque européen. En salon, choisissez tous la même langue.","European disc text. All peers must select the same language."));
+            Add(T("Disque du jeu","Game disc"),Path.GetFileName(disc),disc,ChooseDisc);
+#if !LINUX
+            Add(T("Parcourir les dossiers","Browse folders"),"",T("Utiliser le navigateur intégré du lanceur.","Use the built-in folder browser."),BrowseDisc);
+#endif
+            Field(T("Chemin du disque","Disc path"),disc,1024,s=>SelectDisc(s.Trim('"')));
+        }else if(area=="display"){
+            var windows=sizes.Append(L("Maximized","Maximiert","Maximisée","Maximizada","Massimizzata")).ToArray();
+            SelectList(T("Fenêtre","Window"),windows,maximizeGame?sizes.Length:Math.Clamp((int?)settings["video.windowPreset"]??0,0,sizes.Length-1),n=>{
+                maximizeGame=n==sizes.Length;
+                if(!maximizeGame)settings["video.windowPreset"]=n;
+                settings["video.enableFullscreen"]=false;
+            },L("Window size at launch. Fullscreen takes priority.","Fenstergröße beim Start. Vollbild hat Vorrang.","Taille au lancement. Le plein écran est prioritaire.","Tamaño al iniciar. La pantalla completa tiene prioridad.","Dimensione all’avvio. Lo schermo intero ha priorità."));
+            Toggle("video.enableFullscreen",T("Plein écran","Fullscreen"));
+            int ratio=((bool?)settings["video.lockAspectRatio"]??true)?Math.Clamp((int?)settings["video.wideMode"]??(settings.ContainsKey("video.lockAspectRatio")?1:0),0,2):3;
+            SelectList(T("Format","Aspect ratio"),new[]{"Auto","4:3",T("Forcer en local","Force locally"),T("Étiré","Stretch")},ratio,next=>{
+                settings["video.lockAspectRatio"]=next!=3;settings["video.wideMode"]=next==3?1:next;
+            },T("Auto limite la caméra au 16:9. En 21:9 forcé, cinq mini-jeux restent en 16:9. Des décors peuvent manquer.",
+                "Auto caps the camera at 16:9. Forced 21:9 keeps five minigames at 16:9. Some scenery may be missing."));
+            Choice("game.internalResolutionScale",T("Résolution interne","Internal resolution"),Enumerable.Range(0,13).Select(i=>i==0?"Auto":i+"×").ToArray());
+            QualityMenu();
+            Toggle("video.smoothShadows",T("Ombres lissées","Smooth shadows"),true);
+            Toggle("video.fxaa","FXAA");
+            Toggle("video.enableVsync","VSync",true);Toggle("video.msaa4x","MSAA 4×");
+            Toggle("game.enableFpsOverlay",T("Compteur FPS","FPS counter"));
+            SelectList(T("Cache réseau","Online cache"),new[]{"128 MiB","16 MiB"},compact?1:0,n=>compact=n==1,Tip("cache"));
+        }else if(area=="audio"){
+            Level("audio.masterVolume",T("Volume général","Master volume"),80);
+            Level("audio.mainMusicVolume",T("Musique","Music"));
+            Level("audio.subMusicVolume",T("Flux audio","Streams"));
+            Level("audio.soundEffectsVolume",T("Effets et voix","Effects and voices"));
+            Level("audio.fanfareVolume",T("Fanfares","Fanfares"));
+            Level("audio.queueMs",T("Tampon audio","Audio buffer"),40,15);
+            Toggle("audio.muteBackground",T("Muet en arrière-plan","Mute in background"));
+        }else if(area=="input"){
+            string[] labels={"Auto","GameCube","Xbox","PlayStation",T("Clavier","Keyboard")};
+            Choice("game.promptLayout",T("Icônes de boutons","Button icons"),labels);
+            for(int p=1;p<=4;p++){
+                string key=$"input.port{p}.layout";
+                int n=Math.Clamp((int?)settings[key]??-1,-1,4);
+                SelectList(T("Port","Port")+" "+p,labels.Prepend(T("Global","Global")).ToArray(),n+1,i=>settings[key]=i-1,Tip("game.promptLayout"));
+            }
+            Link(MapTitle,"bindings",MapHelp);
+            Toggle("game.allowBackgroundInput",T("Commandes en arrière-plan","Background input"),true);
+        }else{
+            Add(T("Annuler les modifications","Discard changes"),"",T("Recharge le fichier de configuration.","Reload the configuration file."),()=>{Reload();compact=(bool?)Read(preferences)["compact"]??false;});
+            if(File.Exists(config+".deck-backup"))Add(T("Restaurer les réglages","Restore settings"),"",T("Recharge la sauvegarde précédente.","Reload the previous backup."),()=>Ask(T("Restaurer la configuration précédente ?","Restore previous configuration?"),()=>{
+                settings=Read(config+".deck-backup");SelectDisc((string)settings["backend.isoPath"]??"");Save(false);
+            }));
+            Add(T("Diagnostic réseau","Network check"),"UDP "+port,T("IP locales et disponibilité du port UDP.","Local IPs and UDP availability."),()=>{
+                showAddresses=false;localIPs=Room.LocalAddresses();Go("netcheck");
+            });
+            Link(T("Diagnostics","Diagnostics"),"diagnostics",T("Dernier relevé F4 et état du réseau.","Last F4 snapshot and network status."));
+            Add(T("Ancien lanceur","Legacy launcher"),"",T("Ouvre l’interface précédente.","Open the previous interface."),()=>{legacy=true;exit=true;});
+        }
+    }
+    void Copy(){
+        if(shared.Length==0)return;
+        if(SDL_SetClipboardText(shared)==0)throw NativeError();
+        message=T("Invitation copiée.","Invitation copied.");
+    }
+    void Start(bool host,bool join,Mini selected=null,string savedCard=null){
+        if(job!=null)return;
+        if(disc!=loadedDisc)SelectDisc(disc);
+        if(!ValidDisc(disc)){
+            ChooseDisc();
+            if(ValidDisc(disc))message=T("Disque sélectionné. Relancez la partie.","Disc selected. Start the game again.");
+            else if(page=="files" && message=="")message=T("Choisissez le disque USA ou Europe Rev. 0 puis relancez.","Choose the USA or Europe Rev. 0 disc, then start again.");
+            return;
+        }
+        if(host && ListingHost && hostPass.Length<8)throw new ArgumentException(PasswordHint);
+        if(host && (computers+seats-1>4 || (turn!=null && computers+seats-1>BitConverter.ToInt32(turn.Bytes,16))))
+            throw new ArgumentException(T("Trop de places pour cette partie.","Too many seats for this game."));
+        if(host && network==2 && string.IsNullOrWhiteSpace(relay))throw new ArgumentException(T("Indiquez le relais.","Enter a relay address."));
+        string hostAddress=host && ListingHost?Room.LocalAddresses().FirstOrDefault(a=>System.Net.IPAddress.Parse(a).AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork)??"127.0.0.1":ip;
+        if(host)CheckHosting(hostAddress);
+        string rules=join?ModesConfig.Invitation(invite):host && turn!=null?turn.Rules:savedCard??mode;
+        rules=NewPartyRules(rules,savedCard==null && !join && turn==null && selected==null);
+        if(!ModesConfig.Valid(rules))throw new ArgumentException(T("Invitation invalide.","Invalid invitation."));
+        Directory.CreateDirectory(profile);
+        guard=new FileStream(Path.Combine(profile,"online.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        try{
+            boardRun=stats.Enabled && selected==null?new BoardTracking(StatsDir,stats.Ports):null;
+            var packs=PackList(rules);
+            Save(true);
+            if(!join && savedCard==null && turn==null){
+                ModesConfig.Remember(folder,rules);
+                if(rules!=mode)UsePreset(rules);
+            }
+            shared=status="";showCode=false;
+            if(host||join){
+                var r=new Room{T=T,RuleLabel=RulesTitle,TurnLabel=TurnLabel,LocalTitles=LocalTitles(),Tracking=boardRun,TexturePacks=packs,Interactive=true,AllowChat=allowChat,RoomName=roomTitle,Passcode=host?hostPass:guestPass,Folder=folder,Nick=nick,Seats=seats,Computers=computers,Rules=rules,
+                    Listed=host && ListingHost,Address=hostAddress,Port=port,Delay=delay,Game=host?ids[game]:0,ResumeKey=host?turn?.Key??"":"",
+                    Upnp=host && network==1,CompactTextures=compact,Invite=join?invite:null,
+                    Relay=join?(invite.Split('|')[1]=="R"?"accept":""):network==2?relay:"",
+                    Status=s=>{lock(gate)pendingStatus=s;},Share=s=>{lock(gate)pendingCode=s;}};
+                room=r;hostPass=guestPass=sessionStamp="";
+
+                job=Task.Run(async()=>{await r.Run();return 0;});
+            }else{
+                var app=new ProcessStartInfo(Path.Combine(folder,OperatingSystem.IsWindows()?"partyboard.exe":"partyboard")){WorkingDirectory=folder,UseShellExecute=false};
+                SetControls(app,folder);
+                app.Environment["PB_MODE"]=rules;app.Environment["PB_RULES"]=ModesConfig.Mask(rules);
+                app.Environment["PB_COMPACT_TEXTURES"]=compact?"1":"0";
+                app.Environment.Remove("PB_MATCH");app.Environment.Remove("PB_ONLINE_PIPE");
+                app.Environment.Remove("PB_ARCADE");
+                if(selected!=null)ConfigureMini(app,selected);
+                LocalPacks(app,packs);
+                app.Environment.Remove("PB_BOARD_STATS");
+                boardRun?.Configure(app);
+                var handle=Process.Start(app);
+                activeMini=selected;
+                job=selected==null?Wait(handle):MonitorMini(handle,selected);
+            }
+            chatSeen=0;
+            Go("session");
+        }catch{guard.Dispose();guard=null;room=null;throw;}
+    }
+    static async Task<int> Wait(Process p){using(p){await p.WaitForExitAsync();return p.ExitCode;}}
+    bool gameWindowHandled,pauseVisible;
+    // Run once on the SDL thread. The user can reopen the launcher during play.
+    void OnGameWindow(){
+        if(window==IntPtr.Zero || room?.GameStarted==false)return;
+        if(room?.NetworkPaused==true){
+            if(!pauseVisible){
+                ReturnToLauncher();
+                pauseVisible=true;
+                index=first=0;
+                showCode=false;
+                Rebuild();
+            }
+            return;
+        }
+        if(pauseVisible){
+            pauseVisible=false;
+            confirm=null;
+            Rebuild();
+        }
+        if(gameWindowHandled)return;
+        gameWindowHandled=true;
+        SDL_MinimizeWindow(window);
+    }
+    void ReturnToLauncher(){
+        if(window!=IntPtr.Zero){
+            if(gameWindowHandled)SDL_RestoreWindow(window);
+            SDL_RaiseWindow(window);
+        }
+        gameWindowHandled=pauseVisible=false;
+    }
+    string pendingCode,pendingStatus;
+    void Poll(){
+        PollRooms();
+        if(job==null)return;
+        lock(gate){
+            if(pendingCode!=null){shared=pendingCode;pendingCode=null;index=0;Rebuild();}
+            if(pendingStatus!=null){status=pendingStatus;pendingStatus=null;dirty=true;}
+        }
+        if(room!=null){
+            if(page=="chat" && !room.ChatOpen){editing=null;confirm=null;Back();}
+            string current=room.Waiting+"|"+string.Join("|",room.LobbyRows)+"|"+room.LastTurn+"|"+string.Join("|",room.Absent)+"|"+room.ChatOpen+"|"+room.ChatRevision+"|"+room.CheckingSeats+"|"+room.ReadyMask+"|"+room.NetworkWarning;
+            if(current!=sessionStamp){
+                if(page=="session" && room.Waiting && !sessionStamp.StartsWith("True|"))index=first=0;
+                sessionStamp=current;showCode=false;
+                Rebuild();
+            }
+        }
+        if(!job.IsCompleted){OnGameWindow();return;}
+        string result;
+        int code=-1;
+        try{code=job.GetAwaiter().GetResult();result=code==0?T("Session terminée.","Session finished."):T("Code ","Code ")+code;}
+        catch(OperationCanceledException){result=T("Salon fermé ou délai dépassé.","Room closed or timed out.");}
+        catch(Exception ex){
+            result=ex.Message;
+            if(room?.LastSaved>0)result=T("Partie interrompue. Reprendre au tour ","Session ended. Resume turn ")+room.LastSaved+" · "+result;
+        }
+        FinishBoard(room,code);
+        if(page=="chat"){editing=null;confirm=null;Back();}
+        guard.Dispose();guard=null;job=null;room=null;shared=status="";confirm=null;drop=null;
+        Back();
+        if(page=="review" && selectedRoom!=null){Back();Back();}
+        Reload();
+        if(activeMini!=null)result=FinishMini(code);
+        saves=null;
+        Rebuild();message=result;ReturnToLauncher();
+    }
+    void Stop(){
+        if(room!=null)Ask(T("Fermer la session réseau ?","Close this network session?"),()=>room.Stop.Cancel());
+        else Error(T("Fermez le jeu pour revenir au menu.","Close the game to return to the menu."));
+    }
+}

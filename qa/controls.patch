@@ -1,0 +1,94 @@
+--- a/src/port/prompt_icons.hpp
++++ b/src/port/prompt_icons.hpp
+@@ -161,6 +161,36 @@
+     }
+ };
+ }
++extern "C" int pbCheckMasks() {
++    int n=0;
++    for(int first=0;first<4;first++) for(int count=1;count+first<=4;count++) {
++        char local[]={char('0'+first),char('0'+count),0};
++        for(int mask=0;mask<16;mask++) {
++            int expected=-1;
++            for(int i=0;i<count;i++) if (mask==(1<<(i+first))) expected=i;
++            if(promptPort(mask,local)!=expected) return -1;
++            ++n;
++        }
++    }
++    if(promptPort(4,nullptr)!=2 || promptPort(3,nullptr)!=-1 || promptPort(8,"32")!=-1) return -1;
++    auto &layout=partyboard::getSettings().game.portLayout;
++    layout[0].setValue(2);
++    layout[1].setValue(3);
++    if(localLayout(0)!=2 || localLayout(1)!=3 || localLayout(-1)!=1) return -2;
++    layout[0].setValue(3);
++    layout[1].setValue(2);
++    if(localLayout(0)!=3 || localLayout(1)!=2) return -3;
++    layout[0].setValue(-1);
++    layout[1].setValue(-1);
++    PADSetKeyboardActive(1,1);
++    bool bound=PADSetKeyButtonBinding(1,{SDL_SCANCODE_K,PAD_BUTTON_A});
++    auto *key=keyboardLabel(1,2);
++    bool match=bound && localLayout(1)==4 && key && !std::strcmp(key,"K");
++    PADSetKeyboardActive(1,0);
++    if(!match) return -4;
++    PADSerializeMappings();
++    return n;
++}
+ extern "C" ANIMBMP *PartyButtonGlyph(int index, int mask) {
+     static const char *xbox[]={"LS",nullptr,"A","B","X","Y","RT","RT","LT","LT","RS","RB"};
+     static const char *sony[]={"LS",nullptr,"X","O","S","T","R2","R2","L2","L2","RS","R1"};
+--- a/src/port/audio.cpp
++++ b/src/port/audio.cpp
+@@ -215,6 +215,8 @@
+     sSilentThread = std::thread(silent_render_loop);
+ }
+
++extern "C" int pbCheckMasks();
++static int testStep=0;
+ void pbAudioTick(bool force) {
+     if (!audioReady) return;
+     auto &a=partyboard::getSettings().audio;
+--- a/src/port/audio.cpp
++++ b/src/port/audio.cpp
+@@ -218,6 +218,30 @@
+ void pbAudioTick(bool force) {
+     if (!audioReady) return;
+     auto &a=partyboard::getSettings().audio;
++    if (std::getenv("PB_VIRTUAL_RUMBLE") && ++testStep==100) {
++        a.mainMusicVolume.setValue(35);
++        a.soundEffectsVolume.setValue(60);
++        a.subMusicVolume.setValue(25);
++        a.fanfareVolume.setValue(70);
++        a.queueMs.setValue(20);
++        pbApplyMix();
++        auto *f=std::fopen("controls-qa.txt","w");
++        if(f) {
++            std::fprintf(f,"%d %.2f %.2f %d %d %d %d\n",pbCheckMasks(),
++                partyboard_voice_gain(0),partyboard_voice_gain(1),partyboard_stream_percent(20),
++                partyboard_stream_percent(1),partyboard_stream_percent(4),int(pbAudioRunning()));
++            std::fclose(f);
++        }
++        // Exercise recovery from a stopped output stream with the SDL dummy driver.
++        sndPCStopAudio();
++        force=true;
++    }
++    if (std::getenv("PB_VIRTUAL_RUMBLE") && testStep==150) {
++        if(auto *f=std::fopen("controls-qa.txt","a")) {
++            std::fprintf(f,"restart %d\n",int(pbAudioRunning()));
++            std::fclose(f);
++        }
++    }
+     muted = a.muteBackground.getValue() && SDL_GetKeyboardFocus()!=aurora_get_window();
+     static Uint64 retry=0;
+     const auto now=SDL_GetTicks();
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -222,6 +222,8 @@
+             if (omcurovl >= DLL_w01dll && omcurovl <= DLL_w06dll && GWSystem.turn) playedBoard=1;
+             u32 finished = (omcurovl == DLL_bootdll && omovlevtno == 1 && getenv("PB_MATCH")) ||
+                 (playedBoard && omcurovl == DLL_modeseldll);
++            static int qaDiceTicks;
++            if (getenv("PB_DICE_ONLY") && ++qaDiceTicks==8700) finished=1;
+             onlineRumbleMask = 0;
+             for (int port=0; port<4; ++port)
+                 if (RumbleBit & chanTbl[port]) onlineRumbleMask |= 1u << port;

@@ -1,0 +1,21 @@
+--- a/src/REL/w06Dll/bowser.c
++++ b/src/REL/w06Dll/bowser.c
+@@ -1,3 +1,6 @@
+ #include "REL/w06Dll.h"
++#ifdef TARGET_PC
++#include <stdlib.h>
++#endif
+ #include "game/audio.h"
+ #include "game/data.h"
+@@ -567,5 +570,11 @@
+         HuPrcVSleep();
+     }
++    // Peer audio clocks can finish on different frames. Online, the completed
++    // wipe above is the common boundary before choosing the next minigame.
++#ifdef TARGET_PC
++    if (temp_r28 >= 0 && !getenv("PB_ONLINE_PIPE")) {
++#else
+     if (temp_r28 >= 0) {
++#endif
+         while (HuAudFXStatusGet(temp_r28) != 0) {
+             HuPrcVSleep();

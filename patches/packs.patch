@@ -1,0 +1,106 @@
+--- /dev/null
++++ b/src/port/local_packs.hpp
+@@ -0,0 +1,81 @@
++#pragma once
++#include <dolphin/gx.h>
++#include <aurora/texture.hpp>
++#include <map>
++#include <sstream>
++#include <fstream>
++#include <cstdlib>
++#include <cstring>
++
++namespace local_packs {
++struct Line { std::string parts, rendered; };
++static std::map<std::pair<unsigned,unsigned>,Line> lines;
++static void init() {
++    const char* list=std::getenv("PB_PACKS");
++    if (!list) return;
++    std::istringstream names(list);
++    std::string id;
++    int priority=0;
++    while (std::getline(names,id,',') && priority<32) {
++        if(id.empty() || id.size()>40 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos) continue;
++        auto dir=std::filesystem::path("Mods")/id/"textures";
++        std::error_code ec;
++        if(!std::filesystem::is_directory(dir,ec)) continue;
++        auto group=aurora::texture::load_replacement_directory(dir,{++priority});
++        std::fprintf(stderr,"[packs] %s: %zu textures\n",id.c_str(),group.registrations.size());
++    }
++    if(std::getenv("PB_ONLINE_PIPE") || !std::getenv("PB_LOCAL_TEXT"))return;
++    std::ifstream input("profile/active-text.tsv",std::ios::binary);
++    std::string row;
++    while(lines.size()<4096 && std::getline(input,row)){
++        if(row.size()<19 || row.size()>4096 || row[8]!=':' || row[17]!='\t')continue;
++        unsigned key,hash;
++        if(std::sscanf(row.c_str(),"%8x:%8x",&key,&hash)!=2)continue;
++        lines[{key,hash}].parts=row.substr(18);
++    }
++    std::fprintf(stderr,"[packs] %zu messages\n",lines.size());
++}
++static bool text(unsigned char c){return c==16 || c==32 || (c>=48 && c!=255);}
++}
++// Keep the game's commands and their arguments. Only substitute printable spans.
++extern "C" void* PBTranslate(unsigned id,void* original) {
++    using namespace local_packs;
++    if(!original || lines.empty())return original;
++    auto src=static_cast<unsigned char*>(original);
++    unsigned hash=2166136261u;
++    for(auto p=src;*p;++p)hash=(hash^*p)*16777619u;
++    auto it=lines.find({id,hash});
++    if(it==lines.end())return original;
++    auto& line=it->second;
++    if(!line.rendered.empty())return line.rendered.data();
++    std::string out;
++    size_t pos=0;
++    for(auto p=src;*p;){
++        if(!text(*p)){
++            unsigned op=*p++;
++            out+=char(op);
++            if(op==14 || op==28 || op==30 || op==31){
++                if(!*p)return original;
++                out+=char(*p++);
++            }
++            continue;
++        }
++        auto first=p;
++        while(text(*p))++p;
++        if(pos>line.parts.size())return original;
++        auto end=line.parts.find('|',pos);
++        if(end==std::string::npos)end=line.parts.size();
++        if(pos==end)out.append(reinterpret_cast<char*>(first),p-first);
++        for(;pos<end;pos++){
++            unsigned char ch=line.parts[pos];
++            if(!text(ch))return original;
++            out+=char(ch);
++        }
++        pos++;
++    }
++    if(pos!=line.parts.size()+1 || out.empty())return original;
++    line.rendered=std::move(out);
++    std::fprintf(stderr,"[packs] applied %08x\n",id);
++    return line.rendered.data();
++}
++
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -1,2 +1,3 @@
++#include "local_packs.hpp"
+ // Credits: TwilitRealm
+ #include "display.hpp"
+@@ -587,4 +588,5 @@
+     }
+
++    local_packs::init();
+     partyboard::version::init();
+     LanguageInit();
+--- a/src/game/messdata.c
++++ b/src/game/messdata.c
+@@ -92,5 +92,6 @@
+     void *bank = MessData_MesDataGet(messdata, id);
+     if(bank) {
+-        return _MessData_MesPtrGet(bank, id);
++        extern void *PBTranslate(unsigned,void *);
++        return PBTranslate(id,_MessData_MesPtrGet(bank, id));
+     }
+     return NULL;

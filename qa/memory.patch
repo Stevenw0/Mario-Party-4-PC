@@ -1,0 +1,23 @@
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -240,2 +240,20 @@
+             if (omcurovl >= DLL_w01dll && omcurovl <= DLL_w06dll && GWSystem.turn) playedBoard=1;
++            static unsigned sampleFrame;
++            if (++sampleFrame % 300 == 0 && getenv("PB_MEMORY_TRACE")) {
++                FILE *log = fopen("memory.csv", "a");
++                if (log) {
++                    const AuroraStats *stats = aurora_get_stats();
++                    size_t used = 0, blocks = 0;
++                    for (int h = 0; h < HEAP_MAX; h++) {
++                        if (!HuMemHeapPtrGet(h)) continue;
++                        used += HuMemUsedMallocSizeGet(h);
++                        blocks += HuMemUsedMallocBlockGet(h);
++                    }
++                    fprintf(log, "%u;%d;%d;%zu;%zu;%u;%u;%llu;%llu\n",
++                        sampleFrame, omcurovl, GWSystem.turn, used, blocks,
++                        stats->createdPipelines, stats->queuedPipelines,
++                        QAContentBytes(), QACopyBytes());
++                    fclose(log);
++                }
++            }
+             u32 finished = (omcurovl == DLL_bootdll && omovlevtno == 1 && getenv("PB_MATCH")) ||

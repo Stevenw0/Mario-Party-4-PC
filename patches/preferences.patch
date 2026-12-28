@@ -1,0 +1,67 @@
+--- a/include/game/board/chaos.h
++++ b/include/game/board/chaos.h
+@@ -113,6 +113,6 @@
+ #ifndef CHAOS_TEST
+ #include "randomizer.h"
+-#define BOO_COINS Advanced(90,2,5)
+-#define BOO_STAR Advanced(92,2,50)
++#define BOO_COINS BooTariff(MixKey(),GWSystem.player_curr,0)
++#define BOO_STAR BooTariff(MixKey(),GWSystem.player_curr,1)
+ #else
+ #define BOO_COINS 5
+--- a/include/game/board/randomizer.h
++++ b/include/game/board/randomizer.h
+@@ -75,4 +75,17 @@
+     return UltimateBoard() && strlen(PartyId())==PARTY_ID_LEN ? (int)PartyField(PartyId(),pos,width) : fallback;
+ }
++// Zero means the per-turn Boo tariff. The same key drives quotes, AI and payment.
++static inline int BooTariff(unsigned key,int player,int star){
++    int fixed=Advanced(star?92:90,2,star?50:5);
++    return fixed?fixed:(star?50:5)+(int)MixDraw(key,star?92:90,player,star?50:5);
++}
++static inline int WinReward(unsigned key){
++    int amount=Advanced(126,2,0);
++    return amount==100?10+(int)MixDraw(key,126,0,21):amount?amount:10;
++}
++static inline int LotteryReward(unsigned key,int player,int original){
++    int prize=Advanced(108,1,0);
++    return prize==3?(int)MixDraw(key,108,player,14):prize?prize+1:original;
++}
+ static inline int AllowedIndex(unsigned mask,unsigned roll){
+     int a[16],n=0;
+--- a/src/game/board/lottery.c
++++ b/src/game/board/lottery.c
+@@ -1686,14 +1686,10 @@
+     s16 *var_r31;
+     s16 i;
+-    s32 spC[2] = { DATA_MAKE_NUM(DATADIR_BOARD, 111), DATA_MAKE_NUM(DATADIR_BOARD, 112) };
+-    s8 sp8[2] = { 2, 3 };
+-
++    static const int models[]={109,110,111,112,113,114,115,116,118,119,120,121,122,123};
+     temp_r29 = GWSystem.player_curr;
+-    var_r28 = (BoardRandFloat() < 0.5f) ? 1 : 0;
+-    int prize=Advanced(108,1,0);
+-    if(prize==1 || prize==2)var_r28=prize-1;
++    var_r28 = LotteryReward(MixKey(),temp_r29,BoardRandFloat()<0.5f?3:2);
+     memset(coinMdl, 0, sizeof(coinMdl));
+     var_r31 = &coinMdl[0];
+-    *var_r31 = BoardModelCreate(spC[var_r28], NULL, 0);
++    *var_r31 = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BOARD,models[var_r28]), NULL, 0);
+     var_f30 = BoardPlayerRotYGet(temp_r29);
+     BoardModelRotYSet(*var_r31, var_f30);
+@@ -1739,5 +1735,5 @@
+     BoardModelKill(*var_r31);
+     *var_r31 = -1;
+-    BoardPlayerItemAdd(GWSystem.player_curr, sp8[var_r28]);
++    BoardPlayerItemAdd(GWSystem.player_curr, var_r28);
+     omVibrate(GWSystem.player_curr, 12, 6, 6);
+ }
+--- a/src/REL/resultDll/main.c
++++ b/src/REL/resultDll/main.c
+@@ -984,5 +984,5 @@
+             for (i = 0; i < 4; i++) {
+                 coin = GWPlayerCoinWinGet(i);
+-                if(coin==10 && Advanced(126,2,0))coin=Advanced(126,2,0);
++                if(coin==10 && Advanced(126,2,0))coin=WinReward(MixKey());
+                 coin += GWPlayerCoinCollectGet(i);
+                 coinMul = GWLuckyValueGet();

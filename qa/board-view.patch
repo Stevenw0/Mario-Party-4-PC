@@ -1,0 +1,104 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -51,3 +51,3 @@
+     }
+-    if (pending || frame>65000 || (frame%300 && !(getenv("PB_TICKET") && scene==89 && frame>=3900 && frame<=4200 && frame%10==0) && !(scene==DLL_m402dll && frame>1700 && frame%10==0))) return;
++    if (pending || frame>65000 || (frame%45 && !(getenv("PB_TICKET") && scene==89 && frame>=3900 && frame<=4200 && frame%10==0) && !(scene==DLL_m402dll && frame>1700 && frame%10==0))) return;
+     if(!stream) stream=AuroraReadbackCreateStream();
+@@ -307,6 +307,15 @@
+             }
+             ++event;
+         }
++        extern int eventDone;
++        if (eventDone) {
++            FILE *done = fopen("event-end.txt", "w");
++            if (done) {
++                fprintf(done, "%d %u", eventDone, GlobalCounter);
++                fclose(done);
++            }
++            break;
++        }
+         if (exiting) {
+             break;
+         }
+@@ -363,7 +372,7 @@
+         ui_update();
+         aurora_end_frame();
+         if (online || !disableFrameLimiter) {
+-            frame_limiter();
++            if (!getenv("PB_EVENT")) frame_limiter();
+         }
+ #endif
+     }
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -1,3 +1,4 @@
++#include "game/board/main.h"
+ #include "ext_math.h"
+ #include "game/audio.h"
+ #include "game/chrman.h"
+@@ -224,6 +225,15 @@
+                  CharDataClose(-1);
+                  for (i=0;i<4;i++) CharMotionInit(GWPlayerCfg[i].character);
+                  HuAudSndCharGrpSet(-1);
++                 if(getenv("PB_EVENT")){
++                    int board=atoi(getenv("PB_EVENT"));
++                    if (board < 0 || board > 5) abort();
++                    BoardPartyConfigSet(0,1,0,10,0,0,0,0);
++                    BoardSaveInit(board);
++                    omOvlCallEx(DLL_w01dll+board,1,0,0);
++                    HuPrcEnd();
++                    for (;;) HuPrcVSleep();
++                 }
+                  if (id>=445 && id<=450) {
+                      const int opponents[]={9,11,10,14,12,8}, boards[]={0,3,2,1,4,5};
+                      GWSystem.board=boards[id-445];
+--- a/src/game/board/space.c
++++ b/src/game/board/space.c
+@@ -1,3 +1,7 @@
++#include <stdlib.h>
++#include <stdio.h>
++extern unsigned int GlobalCounter;
++int eventDone;
+ #include "game/board/space.h"
+ #include "game/board/battle.h"
+ #include "game/board/lottery.h"
+@@ -649,6 +653,38 @@
+     s32 is_star;
+     BoardSpace *space_ptr;
+     BoardSpace *star_space;
++    static int step;
++    if (getenv("PB_EVENT") && getenv("PB_KIND") && GWPlayer[player].com && !step) {
++        int kind=atoi(getenv("PB_KIND"));
++        int spot;
++        switch (kind) {
++        case 0: spot = BoardSpaceFlagSearch(0, 0x80000); break;
++        case 1: spot = BoardSpaceFlagSearch(0, 0x08000000); break;
++        case 2: spot = BoardSpaceFlagSearch(0, 0x10000000); break;
++        default: spot = boardSpaceStarTbl[GWSystem.star_pos]; break;
++        }
++        if(kind==0 && spot<1) spot=BoardSpaceFlagSearch(0,0x100000);
++        step++;
++        if(spot>0){
++            Vec pos;
++            GWPlayer[player].space_curr=spot;
++            BoardSpacePosGet(0,spot,&pos);
++            BoardPlayerPosSetV(player,&pos);
++            BoardPlayerCoinsSet(player,60);
++            FILE *f = fopen("event.txt", "w");
++            if (f) {
++                fprintf(f, "%d %d %u", kind, spot, GlobalCounter);
++                fclose(f);
++            }
++            if(!kind) BoardShopExec(player,spot);
++            else if(kind==1) BoardBooHouseExec(player,spot);
++            else if(kind==2) BoardLotteryExec();
++            else BoardStarExec(player,spot);
++            HuPrcSleep(60);
++            eventDone=46; return 1;
++        }
++        eventDone=47; return 1;
++    }
+     if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
+         space_ptr = BoardSpaceGet(0, space);
+         if (space_ptr->flag & 0x180000) {

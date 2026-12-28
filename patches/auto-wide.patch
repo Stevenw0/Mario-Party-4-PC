@@ -1,0 +1,90 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -78,7 +78,55 @@
+ int PBDiagnosticScene = -1;
+ float PBViewWidth = 1.0f;
++// Only widen scenes where extending the camera preserves the playable area.
++// The board overlays also contain the turn HUD and event dialogue.
++static int AutoWideScene(int scene) {
++    switch (scene) {
++    case DLL_w01dll:
++    case DLL_w02dll:
++    case DLL_w03dll:
++    case DLL_w04dll:
++    case DLL_w05dll:
++    case DLL_w06dll:
++    case DLL_m402dll:
++    case DLL_m403dll:
++    case DLL_m405dll:
++    case DLL_m410dll:
++    case DLL_m413dll:
++    case DLL_m416dll:
++    case DLL_m417dll:
++    case DLL_m418dll:
++    case DLL_m419dll:
++    case DLL_m421dll:
++    case DLL_m425dll:
++    case DLL_m426dll:
++    case DLL_m428dll:
++    case DLL_m431dll:
++    case DLL_m435dll:
++    case DLL_m436dll:
++    case DLL_m437dll:
++    case DLL_m438dll:
++    case DLL_m440dll:
++    case DLL_m441dll:
++    case DLL_m442dll:
++    case DLL_m445dll:
++    case DLL_m447dll:
++    case DLL_m448dll:
++    case DLL_m453dll:
++    case DLL_m455dll:
++    case DLL_m456dll:
++    case DLL_m457dll:
++    case DLL_m459dll:
++    case DLL_m460dll:
++    case DLL_m462dll:
++    case DLL_m463dll:
++        return 1;
++    default:
++        return 0;
++    }
++}
++
+ static void UpdateViewWidth(int online) {
+     const int mode = partyboard_wide_mode();
+-    const int supported = omcurovl == DLL_m402dll;
++    const int supported = AutoWideScene(omcurovl);
+     const int force = mode == 2 && !online;
+     float width = 1.0f;
+--- a/src/game/sprput.c
++++ b/src/game/sprput.c
+@@ -66,3 +66,18 @@
+-    GXSetScissor(sprite->scissorX, sprite->scissorY, sprite->scissorW, sprite->scissorH);
++#ifdef TARGET_PC
++    // Move the scissor edges with the centered orthographic projection.
++    // Slides and score panels parked outside the 4:3 canvas must stay hidden.
++    extern float PBViewWidth;
++    if (PBViewWidth > 1.0f && !(sprite->attr & HUSPR_ATTR_FUNC)) {
++        const float left = (sprite->scissorX - HU_FB_CENTERX) / PBViewWidth;
++        const float right = left + sprite->scissorW / PBViewWidth;
++        const int x0 = (int)(HU_FB_CENTERX + left + 0.5f);
++        const int x1 = (int)(HU_FB_CENTERX + right + 0.5f);
++        if (x1 <= x0) return;
++        GXSetScissor(x0, sprite->scissorY, x1 - x0, sprite->scissorH);
++    } else
++#endif
++    {
++        GXSetScissor(sprite->scissorX, sprite->scissorY, sprite->scissorW, sprite->scissorH);
++    }
+     if(sprite->attr & HUSPR_ATTR_FUNC) {
+         if(sprite->func) {
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -481,5 +481,5 @@
+                 });
+             }
+-            pane.add_text("Auto: Slime Time in 16:9 or 16:10. Force wide tests other scenes locally up to 21:9. Online always uses the supported scene list.");
++            pane.add_text("Auto: supported boards and minigames in 16:9 or 16:10, otherwise 4:3. Force wide tests other scenes locally up to 21:9. Online always uses the supported scene list.");
+         });
+         config_bool_select(leftPane, rightPane, getSettings().game.pauseOnFocusLost,

@@ -1,0 +1,33 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -164,6 +164,21 @@
+     }
+ }
+
++// These sets end just outside 16:9. Keep the four views or the water surface
++// intact on ultrawide displays, including when local wide mode is forced.
++static int LimitWideScenery(int scene) {
++    switch (scene) {
++    case DLL_m411dll:
++    case DLL_m414dll:
++    case DLL_m439dll:
++    case DLL_m455dll:
++    case DLL_m456dll:
++        return 1;
++    default:
++        return 0;
++    }
++}
++
+ static void UpdateViewWidth(int online) {
+     const int mode = partyboard_wide_mode();
+     const int supported = AutoWideScene(omcurovl, online);
+@@ -175,7 +190,7 @@
+         if (size.native_fb_height && size.native_fb_width) {
+             float aspect = (float)size.native_fb_width / size.native_fb_height;
+             // Never disclose additional scenery online beyond the supported 16:9 camera.
+-            if (aspect > 16.0f / 9.0f && !(force && aspect <= 2.4f)) {
++            if (aspect > 16.0f / 9.0f && (!force || aspect > 2.4f || LimitWideScenery(omcurovl))) {
+                 fitWide = 1;
+                 width = 4.0f / 3.0f;
+             } else if (aspect > 4.0f / 3.0f) {

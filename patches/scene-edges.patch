@@ -1,0 +1,83 @@
+--- a/src/game/hsfdraw.c
++++ b/src/game/hsfdraw.c
+@@ -2313,7 +2313,14 @@
+         int stands = omcurovl == DLL_m423dll && name &&
+             (!strcmp(name, "grid2") || !strcmp(name, "grid5") || !strcmp(name, "cube13") ||
+              !strcmp(name, "bmerge10") || !strcmp(name, "bmerge12"));
+-        if (puzzleWall || stands) {
++        // Full-screen scenery only. Leave the racing cameras and actors untouched.
++        int scenery = name &&
++            ((omcurovl == DLL_m408dll && (!strcmp(name, "rend_sima2") || !strcmp(name, "rend_sima3") ||
++                 !strcmp(name, "ocean") || !strcmp(name, "seabed"))) ||
++             (omcurovl == DLL_m428dll && !strcmp(name, "bg")) ||
++             (omcurovl == DLL_m427dll && Hu3DCamera[Hu3DCameraNo].viewportW == HU_FB_WIDTH &&
++                  (!strncmp(name, "grid", 4) || !strcmp(name, "goal"))));
++        if (puzzleWall || stands || scenery) {
+             Mtx copy;
+             MTXCopy(obj->matrix, copy);
+             for (int i = 0; i < 4; ++i) copy[0][i] *= PBViewWidth;
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -76,7 +76,7 @@
+ // Keep logical camera coordinates and inputs unchanged. Only the main
+ // presentation pass consumes this frame's horizontal expansion factor.
+ int PBDiagnosticScene = -1;
+-float PBViewWidth = 1.0f;
++SHARED_SYM float PBViewWidth = 1.0f;
+ // Only widen scenes where extending the camera preserves the playable area.
+ // The board overlays also contain the turn HUD and event dialogue.
+ static int AutoWideScene(int scene, int online) {
+--- a/src/REL/m455Dll/stage.c
++++ b/src/REL/m455Dll/stage.c
+@@ -1,4 +1,6 @@
+ #include "game/hu3d.h"
++
++SHARED_SYM extern float PBViewWidth;
+ #include "game/object.h"
+ #include "game/objsub.h"
+
+@@ -489,7 +491,7 @@
+     if (fov <= 0.0f) {
+         fov = 45;
+     }
+-    MTXLightPerspective(proj, fov, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++    MTXLightPerspective(proj, fov, 1.2f * PBViewWidth, 0.5f, -0.5f, 0.5f, 0.5f);
+     MTXInverse(Hu3DCameraMtx, texMtx);
+     MTXConcat(texMtx, Hu3DCameraMtx, texMtx);
+     MTXConcat(proj, Hu3DCameraMtx, projCamera);
+@@ -553,7 +555,7 @@
+     if (fov <= 0.0f) {
+         fov = 45;
+     }
+-    MTXLightPerspective(proj, fov, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++    MTXLightPerspective(proj, fov, 1.2f * PBViewWidth, 0.5f, -0.5f, 0.5f, 0.5f);
+     MTXInverse(Hu3DCameraMtx, texMtx);
+     MTXConcat(texMtx, Hu3DCameraMtx, texMtx);
+     MTXConcat(proj, Hu3DCameraMtx, projCamera);
+--- a/src/REL/m456Dll/stage.c
++++ b/src/REL/m456Dll/stage.c
+@@ -1,4 +1,6 @@
+ #include "game/hu3d.h"
++
++SHARED_SYM extern float PBViewWidth;
+ #include "game/object.h"
+ #include "game/objsub.h"
+ #include "game/sprite.h"
+@@ -490,7 +492,7 @@
+     if (fov <= 0.0f) {
+         fov = 45;
+     }
+-    MTXLightPerspective(proj, fov, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++    MTXLightPerspective(proj, fov, 1.2f * PBViewWidth, 0.5f, -0.5f, 0.5f, 0.5f);
+     MTXInverse(Hu3DCameraMtx, texMtx);
+     MTXConcat(texMtx, Hu3DCameraMtx, texMtx);
+     MTXConcat(proj, Hu3DCameraMtx, projCamera);
+@@ -554,7 +556,7 @@
+     if (fov <= 0.0f) {
+         fov = 45;
+     }
+-    MTXLightPerspective(proj, fov, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++    MTXLightPerspective(proj, fov, 1.2f * PBViewWidth, 0.5f, -0.5f, 0.5f, 0.5f);
+     MTXInverse(Hu3DCameraMtx, texMtx);
+     MTXConcat(texMtx, Hu3DCameraMtx, texMtx);
+     MTXConcat(proj, Hu3DCameraMtx, projCamera);

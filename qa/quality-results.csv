@@ -1,0 +1,25 @@
+game,profile,preference,device,api,width,height,fps,median_ms,p95_ms,over_16_67ms,samples
+402,low,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,853,480,925.0,0.93,1.13,2,720
+402,medium,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,1707,960,1078.5,0.94,1.11,0,720
+402,high,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,2560,1440,1073.7,0.95,1.09,0,720
+402,ultra,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,3413,1920,899.3,0.95,2.72,0,720
+402,low,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,853,480,783.0,0.95,3.08,0,720
+402,medium,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,1707,960,482.7,2.24,3.54,0,720
+402,high,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,2560,1440,296.3,3.09,4.81,0,720
+402,ultra,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,3413,1920,114.7,8.88,9.89,0,720
+428,low,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,853,480,1178.6,0.83,0.94,0,720
+428,medium,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,1707,960,1172.7,0.84,0.97,0,720
+428,high,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,2560,1440,1166.0,0.84,0.97,0,720
+428,ultra,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,3413,1920,628.9,0.9,3.25,0,720
+428,low,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,853,480,741.0,0.89,3.01,0,720
+428,medium,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,1707,960,409.1,2.61,3.71,0,720
+428,high,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,2560,1440,237.7,4.51,5.37,0,720
+428,ultra,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,3413,1920,73.9,13.52,15.03,1,720
+456,low,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,853,480,922.1,0.97,1.28,1,720
+456,medium,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,1707,960,967.5,0.99,1.26,0,720
+456,high,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,2560,1440,985.1,0.98,1.24,0,720
+456,ultra,discrete,NVIDIA GeForce RTX 3060 (DiscreteGPU),D3D12,3413,1920,449.1,2.42,3.73,0,720
+456,low,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,853,480,615.3,1.08,3.49,0,720
+456,medium,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,1707,960,320.8,3.03,4.72,0,720
+456,high,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,2560,1440,178.8,5.68,6.67,0,720
+456,ultra,integrated,AMD Radeon(TM) Graphics (IntegratedGPU),D3D12,3413,1920,52.0,19.26,20.4,719,720

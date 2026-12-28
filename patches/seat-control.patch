@@ -1,0 +1,76 @@
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -60,6 +60,17 @@
+ #ifdef TARGET_PC
+ // One bit per physical controller before exchange, per game seat afterwards.
+ unsigned char onlineRumbleMask;
++unsigned char onlineCpuPorts;
++static void ApplyOnlineCPU(void) {
++    static unsigned char previous;
++    if (previous==onlineCpuPorts) return;
++    for (int i=0;i<4;i++) {
++        int port=GWPlayer[i].port;
++        if (port<0 || port>=4 || !((previous^onlineCpuPorts)&(1u<<port))) continue;
++        GWPlayer[i].com=GWPlayerCfg[i].iscom=(onlineCpuPorts>>port)&1;
++    }
++    previous=onlineCpuPorts;
++}
+ #endif
+
+ static int MotorPort(int seat)
+@@ -237,6 +248,7 @@
+                 PartyBoard_IsRunning = FALSE;
+                 return;
+             }
++            ApplyOnlineCPU();
+             RumbleBit = 0;
+             for (int seat=0; seat<4; ++seat)
+                 if (onlineRumbleMask & (1u << seat)) RumbleBit |= chanTbl[seat];
+--- a/src/port/online.cpp
++++ b/src/port/online.cpp
+@@ -33,6 +33,7 @@
+ extern "C" unsigned char onlineRumbleMask;
+ extern "C" int OnlineLoadTurn(const void*,unsigned);
+ extern "C" unsigned OnlinePendingTurn(void**);
++extern "C" unsigned char onlineCpuPorts;
+ extern "C" int OnlineInit() {
+     const char* token=std::getenv("PB_ONLINE_PIPE");
+     if (!token) return 0;
+@@ -63,17 +64,20 @@
+     for(int i=0;i<4;i++) if(pads[i].err==PAD_ERR_NONE) memcpy(f.input[i],pads+i,8);
+     f.end |= uint32_t(OnlineLocalEventMusic()) << 8;
+     f.end |= uint32_t(onlineRumbleMask) << 16;
+-    unsigned char reply[34]{};
++
++    static const bool allowCpu = std::getenv("PB_SEAT_CONTROL") != nullptr;
++    unsigned char reply[35]{};
+     auto started = std::chrono::steady_clock::now();
+     if(!transfer(&f,sizeof(f),true)) return 0;
+     if(len && (!transfer(&len,4,true) || !transfer(state,len,true))) return 0;
+-    if(!transfer(reply,sizeof(reply),false)) return 0;
++    if(!transfer(reply,allowCpu ? 35 : 34,false)) return 0;
+     pbSyncUs.store(int(std::chrono::duration_cast<std::chrono::microseconds>(
+         std::chrono::steady_clock::now()-started).count()), std::memory_order_relaxed);
+     onlineRumbleMask = reply[0] >> 4;
+     reply[0] &= 15;
+     if(reply[0]>4 || !reply[0]) return 0;
+     onlineEventMusic=reply[33];
++    onlineCpuPorts=reply[34] & ((1u<<reply[0])-1u);
+     for(int i=0;i<4;i++){
+         pads[i]={};
+         if(i<reply[0]) memcpy(pads+i,reply+1+8*i,8);
+--- a/src/game/board/main.c
++++ b/src/game/board/main.c
+@@ -110,6 +110,12 @@
+     saved.boardRandom=boardRandSeed;
+     saved.system=GWSystem;
+     memcpy(saved.players,GWPlayer,sizeof saved.players);
++    // A temporary CPU never replaces the human owner in a persisted checkpoint.
++    extern unsigned char onlineCpuPorts;
++    for (int i=0;i<4;i++) {
++        int port=saved.players[i].port;
++        if (port>=0 && port<4 && (onlineCpuPorts & (1u<<port))) saved.players[i].com=0;
++    }
+     pendingTurn=1;
+     extern void RequestTurnPicture(unsigned);
+     RequestTurnPicture(saved.turn);

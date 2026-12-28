@@ -1,0 +1,89 @@
+MP4 | Private Rooms | Windows x64 Preview
+
+GET STARTED
+1. Install the .NET 10 Desktop Runtime (x64) and run MP4.exe.
+2. Open Settings → General → Game disc. Select your own Mario Party 4
+   disc image (USA or Europe, Rev. 0). No game files are included.
+3. Choose your launcher language and, for Europe, your game language.
+4. Select Save changes at the bottom of Settings.
+
+Open a category and select a setting to see its options. Press B or Esc
+to cancel. You can also use Left and Right to switch between values.
+
+The launcher stays visible while you wait in a room. It minimizes when
+the game starts and returns when you exit the game.
+
+This preview stores your settings and saves in Jeu/profile. Keep this
+folder private. Do not share the installation after playing.
+
+GAME RULES
+Select Classic, Chaos or Ultimate Chaos under Local play or Host a room.
+Turn on Quick party to choose 5–50 turns and a board pace in any mode.
+In Ultimate Chaos, open Edit rules to configure Chaos events, shop rules,
+Mushroom spaces and the space layout. Set a weight to zero to exclude
+an item or space. The side panel shows its share of the total weight.
+For a Magic Lamp every time, select Custom rewards, leave Magic Lamp
+at 1 and set all other items to 0. The usual final-turn restriction applies.
+Only ordinary spaces are redistributed. Special scripted spaces stay put.
+
+Economy overrides the basic shop and blue space rules. Set both limits
+to the same number for a fixed amount. Otherwise the game draws within
+the range. Last-five-turn bonuses still apply. The battle stake uses the
+original roulette amounts. Starting inventory sets 0–99 coins and three
+optional items per player at the start of a new game only.
+
+In Edit rules, use Presets (Ultimate Chaos) or scroll down (Chaos).
+Each mode has five slots. Export replaces Jeu/profile/Presets/Share.mp4rules.
+To import, place a shared file there and choose Import in the same mode.
+New seeds are optional. Resuming always uses the saved seed.
+Bowser Hell targets 80% Bowser and 20% Mushroom on eligible spaces.
+Board restrictions take priority. Shops need five distinct items.
+The lottery can award any of the 14 items. Ultimate Chaos now rolls
+new seeds by default. Local memory cards reopens the original card
+using its saved rules and seed. Online Resume keeps its saved seed.
+Boo charges 5–9 or 50–99 coins per player and turn. Standard wins give
+10–30 coins before multipliers. Seven space types have equal weight
+at setup, with at most two consecutive identical ordinary spaces.
+If no compatible minigame remains, history is relaxed before exclusions.
+Enable bonus stars in game to use the bonus category settings.
+
+CONTROLS AND WINDOW
+Settings > Controllers > Button mapping lets you select a keyboard
+or controller for the game or launcher. Game settings apply per port.
+The first edit activates the entire displayed layout. Press Esc to
+cancel. Confirm a swap if a button is in use. Changes save immediately
+in Jeu/profile/bindings.json. Restore defaults removes that override.
+Settings > Display > Window > Maximized uses the available desktop.
+Fullscreen takes priority. Save changes after editing display settings.
+
+HOST A ROOM
+Use the same build, disc region and game language on every PC.
+Open Online → Host a room. Name the room, set a unique password
+(8–16 characters) and share it privately with your friends.
+Check the number of PCs and select Open room.
+
+UPnP is selected by default. When you open a room, the launcher asks
+your router for a temporary UDP port mapping. Select Direct for LAN play
+or if you manage port forwarding yourself.
+
+JOIN A ROOM
+Open Online → Join a room. Local rooms appear automatically.
+For Internet play, select Add friend IP and enter the host's public IP
+once. Use IP:port if the host changed the default UDP port (51904).
+Update the saved address if the host's public IP changes.
+
+Select a room, enter its password and review the rules. The host locks
+the seats, then each guest confirms. Passwords are not saved.
+
+ROOM VISIBILITY
+There is no central directory. The list shows rooms on your LAN and
+at saved addresses. Anyone who can reach the game port can view a
+listed room's details. To hide your room, choose Advanced settings →
+Private invite only. Relay mode also uses private invitations.
+
+CONNECTION HELP
+Open Settings → Advanced → Network check to inspect QUIC, UDP ports
+and local addresses. A free port does not guarantee Internet access.
+If UPnP fails, the host can forward UDP 51904 (or the chosen game port)
+to the hosting PC. Carrier-grade NAT may prevent direct connections.
+UDP 51905 is for LAN discovery only. Do not forward it.

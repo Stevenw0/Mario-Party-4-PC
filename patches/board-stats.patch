@@ -1,0 +1,56 @@
+--- a/src/REL/mstory3Dll/result.c
++++ b/src/REL/mstory3Dll/result.c
+@@ -133,5 +133,35 @@
+ }
+
++#ifdef TARGET_PC
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++#include <time.h>
++// The result screen has already sorted by the winning team and awarded bonus stars.
++static void BoardRecordResult(void) {
++    const char *token = getenv("PB_BOARD_STATS");
++    if (!token || strlen(token)!=32 || strspn(token,"0123456789abcdef")!=32 ||
++        !GWPartyGet() || GWSystem.board>=6 || GWSystem.turn<GWSystem.max_turn) return;
++    char path[96];
++    snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",token);
++    FILE *file=fopen(path,"ab");
++    if (!file) return;
++    int team=lbl_1_bss_1A0C.unk2CC==1;
++    fprintf(file,"%s %lld %d %d %d",token,(long long)time(NULL),GWSystem.board,GWSystem.max_turn,team);
++    for (int i=0;i<4;i++) {
++        const StructUnk38Bss1A0C *player=&lbl_1_bss_1A0C.unk38[i];
++        int seat=player->unk00;
++        fprintf(file," %d %d %d %d %d %d",player->unk14,player->unk08,player->unk10,
++                team?1+i/2:player->unk18+1,GWPlayer[seat].stars,GWPlayer[seat].coins);
++    }
++    fprintf(file,"\n");
++    fclose(file);
++}
++#endif
++
+ void fn_1_159A4(void) {
++#ifdef TARGET_PC
++    BoardRecordResult();
++#endif
+     s32 var_r29;
+     s32 var_r30;
+@@ -373,5 +403,5 @@
+         lbl_1_bss_1A0C.unk10 = fn_1_1834(-1, 1);
+     }
+-    // TODO PC return value
++    return var_r31;
+ }
+
+--- a/src/game/objmain.c
++++ b/src/game/objmain.c
+@@ -158,6 +158,6 @@
+ #ifdef TARGET_PC
+     // Capture before the overlay is unloaded and omSysExitReq reset.
+-    if(!omSysExitReq && getenv("PB_SERIES") && getenv("PB_ARCADE") &&
+-       !getenv("PB_ONLINE_PIPE") && getenv("PB_MATCH") && !_CheckFlag(FLAG_ID_MAKE(1,12))){
++    if(!omSysExitReq && getenv("PB_SERIES") && (getenv("PB_ARCADE") || getenv("PB_ONLINE_PIPE")) &&
++       getenv("PB_MATCH") && !_CheckFlag(FLAG_ID_MAKE(1,12))){
+         int id=atoi(getenv("PB_MATCH"));
+         if(id>=401 && id<=443 && omcurovl==mgInfoTbl[id-401].ovl){

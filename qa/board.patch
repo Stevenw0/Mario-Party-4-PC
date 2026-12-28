@@ -1,0 +1,53 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -205,7 +205,7 @@
+ #ifdef TARGET_PC
+         ui_update();
+         aurora_end_frame();
+-        if (online || !disableFrameLimiter) {
++        if (online ? !getenv("PB_TIMING_TEST") : !disableFrameLimiter) {
+             frame_limiter();
+         }
+ #endif
+--- a/src/REL/mentDll/main.c
++++ b/src/REL/mentDll/main.c
+@@ -1,4 +1,7 @@
+ #include "game/board/main.h"
++#ifdef TARGET_PC
++#include <stdlib.h>
++#endif
+ #include "REL/mentDll.h"
+ #include "ext_math.h"
+ #include "game/armem.h"
+@@ -1921,6 +1924,9 @@
+         s32 var_r17 = lbl_1_bss_35BC[1].unk_08[2];
+         s32 sp18 = lbl_1_bss_35BC[1].unk_08[3];
+         s32 sp14 = lbl_1_bss_35BC[1].unk_08[4];
++#ifdef TARGET_PC
++        if (getenv("PB_TIMING_TEST") && getenv("PB_ONLINE_PIPE")) var_r19=getenv("PB_TURNS_TEST") ? atoi(getenv("PB_TURNS_TEST")) : 10;
++#endif
+         BoardPartyConfigSet(var_r21, var_r20, var_r22, var_r19, var_r18, var_r17, sp18, sp14);
+     }
+     for (var_r31 = 0; var_r31 < 4; var_r31++) {
+@@ -1945,6 +1951,10 @@
+                 GWPlayerCfg[2].group = GWPlayerCfg[3].group = 1;
+                 break;
+         }
++    }
++    if(getenv("PB_TIMING_TEST") && getenv("PB_ONLINE_PIPE")) {
++        if(getenv("PB_CPU_TEST")) for(int k=0;k<4;k++) GWPlayerCfg[k].iscom=1;
++        if(getenv("PB_BOARD_TEST")) lbl_1_bss_A8[2]=atoi(getenv("PB_BOARD_TEST"));
+     }
+     BoardSaveInit(lbl_1_bss_A8[2]);
+     fn_1_A9B0();
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -172,7 +172,7 @@
+              int id = atoi(getenv("PB_MATCH"));
+              int seats = atoi(getenv("PB_SEATS"));
+              int local = !getenv("PB_ONLINE_PIPE");
+-             if (id >= 401 && id <= (local ? 463 : 443) && id != 444 && id != 452 && id != 454 &&
++             if (id >= 401 && id <= (local ? 463 : 444) && (id != 444 || getenv("PB_TIMING_TEST")) && id != 452 && id != 454 &&
+                  seats >= (local ? 1 : 2) && seats <= 4) {
+                  int type = mgInfoTbl[id-401].type;
+                  const char *chars = local ? getenv("PB_CAST") : NULL;

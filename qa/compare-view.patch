@@ -1,0 +1,11 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -92,4 +92,8 @@
+                 width = aspect * 0.75f;
+         }
++    }
++    // Test only. The first client renders 4:3 and the second 16:9.
++    if (getenv("PB_COMPARE_VIEW") && getenv("PB_LOCAL_PADS")) {
++        width = getenv("PB_LOCAL_PADS")[0] == '0' ? 1.0f : 4.0f / 3.0f;
+     }
+     PBViewWidth = width;

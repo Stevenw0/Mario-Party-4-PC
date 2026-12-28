@@ -1,0 +1,239 @@
+--- a/include/game/board/quick.h
++++ b/include/game/board/quick.h
+@@ -3,2 +3,3 @@
+ #include <stdlib.h>
++#include "ultimate.h"
+ #include <string.h>
+@@ -24,2 +25,7 @@
+     }
++    if(!cfg && PartyExtended(PartyId()) && (PartyId()[16]!='0' || PartyId()[17]!='0')){
++        char q[]="Q000000";
++        memcpy(q+1,PartyId()+16,3);
++        cfg=QuickParse(q);
++    }
+     return cfg;
+--- a/include/game/board/randomizer.h
++++ b/include/game/board/randomizer.h
+@@ -3,2 +3,3 @@
+ #include <stdlib.h>
++#include "ultimate.h"
+ #include <string.h>
+@@ -57,2 +58,5 @@
+ #endif
++        const char *idEx=PartyId();
++        if(PartyExtended(idEx) && idEx[0]=='U')
++            settings=(PartyField(idEx,14,2)<<16)|PartyField(idEx,10,4);
+         loaded=1;
+@@ -60,2 +64,6 @@
+     return settings;
++}
++static inline int UltimateBoard(void){
++    const char *id=PartyId();
++    return id[0]=='U' && PartyExtended(id) && GWPartyGet() && GWSystem.board<6 && !_CheckFlag(FLAG_ID_MAKE(1,11));
+ }
+--- a/include/game/board/chaos.h
++++ b/include/game/board/chaos.h
+@@ -4,2 +4,3 @@
+ #include <stdlib.h>
++#include "ultimate.h"
+
+@@ -70,2 +71,7 @@
+ #endif
++        char combined[15]="X";
++        if(PartyExtended(PartyId())){
++            memcpy(combined+1,PartyId()+1,13);
++            mode=combined;
++        }
+         if (mode && mode[0]=='X') {
+--- /dev/null
++++ b/include/game/board/ultimate.h
+@@ -0,0 +1,32 @@
++#ifndef MP4_ULTIMATE_H
++#define MP4_ULTIMATE_H
++#include <stdlib.h>
++#include <string.h>
++// U or K + Chaos payload + mix flags + duration + rewards + layout.
++#define PARTY_ID_LEN 68
++#ifdef _WIN32
++__declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *, char *, unsigned long);
++#endif
++static inline const char *PartyId(void){
++    static char id[PARTY_ID_LEN+1];
++    static int loaded;
++    if(!loaded){
++#ifdef _WIN32
++        if(GetEnvironmentVariableA("PB_MODE",id,sizeof(id))>=sizeof(id))id[0]=0;
++#else
++        const char *s=getenv("PB_MODE");
++        if(s && strlen(s)<=PARTY_ID_LEN)strcpy(id,s);
++#endif
++        loaded=1;
++    }
++    return id;
++}
++static inline int PartyExtended(const char *id){
++    return (id[0]=='U'||id[0]=='K') && strlen(id)==PARTY_ID_LEN && strspn(id+1,"0123456789ABCDEF")==PARTY_ID_LEN-1;
++}
++static inline unsigned PartyField(const char *id,int offset,int width){
++    char tmp[9]={0};
++    memcpy(tmp,id+offset,width);
++    return (unsigned)strtoul(tmp,NULL,16);
++}
++#endif
+--- a/src/game/board/space.c
++++ b/src/game/board/space.c
+@@ -957,2 +957,61 @@
+
++// Reconstruct from the original board on each load, never from a previous shuffle.
++static unsigned char baseType[256];
++static int sameRun(int at,int type,int remaining,const int *layout){
++    if(!remaining)return 1;
++    BoardSpace *s=&spaceData[0][at];
++    for(int k=0;k<s->link_cnt;k++){
++        int next=s->link[k]-1;
++        if(next>=0 && next<spaceCnt[0] && layout[next]==type && sameRun(next,type,remaining-1,layout))return 1;
++    }
++    return 0;
++}
++static int tooLong(const int *layout,int type,int limit){
++    for(int i=0;i<spaceCnt[0];i++)
++        if(layout[i]==type && sameRun(i,type,limit,layout))return 1;
++    return 0;
++}
++void BoardRedistribute(void){
++    if(!UltimateBoard() || PartyId()[50]=='0')return;
++    static const int types[]={1,2,3,4,5,7,9};
++    const char *id=PartyId();
++    unsigned interval=PartyField(id,51,2);
++    unsigned epoch=interval && GWSystem.turn ? (GWSystem.turn-1)/interval : 0;
++    unsigned key=(MixKey() & ~255u)|epoch;
++    int count=0,pos[256],pool[256],layout[256]={0};
++    for(int i=0;i<spaceCnt[0];i++){
++        int current=spaceData[0][i].type;
++        if(!baseType[i] || current<1 || current>9 || current==6 || current==8)continue;
++        pos[count]=i;
++        pool[count++]=baseType[i];
++    }
++    if(id[50]=='1'){
++        MixShuffle(key,66,pool,count);
++        for(int i=0;i<count;i++)layout[pos[i]]=pool[i];
++    }else{
++        int limit=id[67]-'0';
++        if(limit<0 || limit>5)return;
++        for(int i=0;i<count;i++){
++            int at=pos[i],total=0,w[7];
++            for(int t=0;t<7;t++){
++                layout[at]=types[t];
++                w[t]=PartyField(id,53+t*2,2);
++                if(limit && w[t] && tooLong(layout,types[t],limit))w[t]=0;
++                total+=w[t];
++            }
++            if(!total)return; // No partial update on inconsistent input.
++            int draw=MixDraw(key,67,at,total);
++            for(int t=0;t<7;t++){
++                if(draw<w[t]){layout[at]=types[t];break;}
++                draw-=w[t];
++            }
++        }
++    }
++    for(int i=0;i<count;i++){
++        int at=pos[i],type=layout[at];
++        if(type==2 && GWSystem.last5_effect==2)type=3;
++        if(type==2 && GWSystem.last5_effect==3)type=7;
++        spaceData[0][at].type=type;
++    }
++}
+ s32 BoardSpaceRead(s32 layer, s32 data_num)
+@@ -1009,2 +1068,6 @@
+             data += sizeof(u16);
++        }
++        if(layer==0){
++            int t=space->type;
++            baseType[i]=!space->flag && ((t>=1 && t<=5) || t==7 || t==9) ? t : 0;
+         }
+--- a/src/game/board/main.c
++++ b/src/game/board/main.c
+@@ -170,2 +170,3 @@
+
++extern void BoardRedistribute(void);
+ static s32 ExecTurnStart(void);
+@@ -526,2 +527,3 @@
+ #ifdef TARGET_PC
++    BoardRedistribute();
+     if(!turn_cont) CaptureTurn();
+@@ -763,2 +765,3 @@
+     BoardPlayerInit();
++    BoardRedistribute();
+     if(GWSystem.last5_effect == 2) {
+--- a/src/game/board/mushroom.c
++++ b/src/game/board/mushroom.c
+@@ -34,2 +34,36 @@
+ static s8 itemResult;
++static int rewardEnabled(void){return UltimateBoard() && PartyId()[19]!='0';}
++static int rewardDraw(unsigned draw,unsigned used){
++    const char *id=PartyId();
++    unsigned total=0,w[14];
++    for(int i=0;i<14;i++){
++        w[i]=(used&(1u<<i))?0:PartyField(id,22+2*i,2);
++        total+=w[i];
++    }
++    if(!total)return -1;
++    unsigned pick=MixDraw(MixKey(),64,4*GWSystem.player_curr+draw,total);
++    for(int i=0;i<14;i++){
++        if(pick<w[i])return i;
++        pick-=w[i];
++    }
++    return -1;
++}
++static void giveRewards(int player){
++    if(!rewardEnabled()){BoardPlayerItemAdd(player,itemResult);return;}
++    unsigned used=0,flags=PartyField(PartyId(),21,1);
++    int count=PartyId()[20]-'0';
++    if(count<1 || count>3)return;
++    int freeSlots=3-BoardPlayerItemCount(player);
++    // Remove only pre-existing items before adding the new rewards.
++    if(count>freeSlots && (flags&2)){
++        for(int i=0;i<count-freeSlots;i++)
++            BoardPlayerItemRemove(player,MixDraw(MixKey(),65,4*player+i,BoardPlayerItemCount(player)));
++    }
++    for(int i=0;i<count && BoardPlayerItemCount(player)<3;i++){
++        int reward=i?rewardDraw(i,used):itemResult;
++        if(reward<0)break;
++        BoardPlayerItemAdd(player,reward);
++        if(!(flags&1))used|=1u<<reward;
++    }
++}
+ static u8 pickerChoice;
+@@ -108,3 +142,3 @@
+         BoardWinKill();
+-    } else if (BoardPlayerItemCount(curPlayer) == 3) {
++    } else if (BoardPlayerItemCount(curPlayer) == 3 && !(rewardEnabled() && (PartyField(PartyId(),21,1)&2))) {
+         BoardWinCreate(0, MAKE_MESSID(5, 0), -1);
+@@ -178,2 +212,3 @@
+             HuPrcSleep(4);
++            if(itemResult>1)var_r27=BoardItemNameGet(itemResult);
+             BoardWinCreate(0, var_r27, -1);
+@@ -350,3 +385,3 @@
+     Vec sp10;
+-    s32 sp8[2] = {DATA_MAKE_NUM(DATADIR_BOARD, 0x6D), DATA_MAKE_NUM(DATADIR_BOARD, 0x6E)};
++
+     s32 var_r29;
+@@ -402,3 +437,7 @@
+     }
+-    itemMdl = BoardModelCreate(sp8[itemResult], NULL, 0);
++    if(rewardEnabled()){
++        int reward=rewardDraw(0,0);
++        if(reward>=0)itemResult=(s8)reward;
++    }
++    itemMdl = BoardModelCreate(BoardItemModelGet(itemResult), NULL, 0);
+     BoardModelVisibilitySet(itemMdl, 0);
+@@ -473,3 +512,3 @@
+     Vec sp10;
+-    s32 sp8[2] = {0, 1};
++
+     itemObjWork* temp_r31;
+@@ -515,3 +554,3 @@
+             HuAudFXPlay(0x30D);
+-            BoardPlayerItemAdd(temp_r31->unk00_field1, sp8[itemResult]);
++            giveRewards(temp_r31->unk00_field1);
+             temp_r31->unk00_field2 = 1;

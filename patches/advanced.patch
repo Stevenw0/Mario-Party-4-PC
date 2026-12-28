@@ -1,0 +1,370 @@
+--- a/include/game/board/randomizer.h
++++ b/include/game/board/randomizer.h
+@@ -70,3 +70,24 @@
+ static inline int EconomyActive(void){
+-    return UltimateBoard() && strlen(PartyId())==PARTY_ID_LEN;
++    return UltimateBoard() && strlen(PartyId())>=90;
++}
++// All optional fields default to the legacy behaviour on shorter save IDs.
++static inline int Advanced(int pos,int width,int fallback){
++    return UltimateBoard() && strlen(PartyId())==PARTY_ID_LEN ? (int)PartyField(PartyId(),pos,width) : fallback;
++}
++static inline int AllowedIndex(unsigned mask,unsigned roll){
++    int a[16],n=0;
++    for(int i=0;i<16;i++)if(mask&(1u<<i))a[n++]=i;
++    return n?a[roll%n]:0;
++}
++static inline int ExcludedMG(int index){
++    return index>=0 && index<64 && (Advanced(109+index/4,1,0)&(1<<(index%4)));
++}
++static inline int FilterMG(void){
++    return Advanced(125,1,0) || Advanced(109,8,0) || Advanced(117,8,0);
++}
++static inline int BonusOrder(int *order,unsigned key){
++    int mask=Advanced(129,1,7),limit=Advanced(130,1,3),n=0;
++    for(int i=0;i<3;i++)if(mask&(1<<i))order[n++]=i;
++    if(Advanced(131,1,0))MixShuffle(key,131,order,n);
++    return n<limit?n:limit;
+ }
+--- a/include/game/board/ultimate.h
++++ b/include/game/board/ultimate.h
+@@ -5,3 +5,3 @@
+ // U or K + Chaos payload + mix flags + duration + rewards + layout.
+-#define PARTY_ID_LEN 90
++#define PARTY_ID_LEN 132
+ #ifdef _WIN32
+@@ -25,3 +25,3 @@
+     size_t n=strlen(id);
+-    return ((n==68 && (id[0]=='U'||id[0]=='K')) || (n==PARTY_ID_LEN && id[0]=='U'))
++    return ((n==68 && (id[0]=='U'||id[0]=='K')) || ((n==90 || n==PARTY_ID_LEN) && id[0]=='U'))
+         && strspn(id+1,"0123456789ABCDEF")==n-1;
+--- a/include/game/board/chaos.h
++++ b/include/game/board/chaos.h
+@@ -112,6 +112,14 @@
+ // Match the original menu indices: coins, star, no transaction.
++#ifndef CHAOS_TEST
++#include "randomizer.h"
++#define BOO_COINS Advanced(90,2,5)
++#define BOO_STAR Advanced(92,2,50)
++#else
++#define BOO_COINS 5
++#define BOO_STAR 50
++#endif
+ static inline int ChaosSteal(int funds, int coins, int stars, int multiplier) {
+     int choices[2], n = 0;
+-    if (funds >= 5 * multiplier && coins > 0) choices[n++] = 0;
+-    if (funds >= 50 * multiplier && stars > 0) choices[n++] = 1;
++    if (funds >= (multiplier==1 ? BOO_COINS : 5 * multiplier) && coins > 0) choices[n++] = 0;
++    if (funds >= (multiplier==1 ? BOO_STAR : 50 * multiplier) && stars > 0) choices[n++] = 1;
+     return n ? choices[ChaosPick(n)] : 2;
+--- a/src/game/board/battle.c
++++ b/src/game/board/battle.c
+@@ -177,2 +177,17 @@
+         while (1) {
++            if(FilterMG()){
++                int pool[6],n=0;
++                for(int pass=0;pass<4 && !n;pass++)for(int j=0;j<6;j++){
++                    int id=battleMGList[j];
++                    if(var_r30 && j==battleMGIdx[0] && pass<2)continue;
++                    if(GWMGListGet()==2 && !GWMGCustomGet(id))continue;
++                    if(GWMGListGet()==1 && !(mgInfoTbl[id-401].flag&1))continue;
++                    if(pass<3 && ExcludedMG(id-401))continue;
++                    if(!pass && !Advanced(125,1,0) && BoardMGSetupPlaySearch(4,id))continue;
++                    pool[n++]=j;
++                }
++                var_r31=n?pool[BoardRandMod(n)]:var_r30;
++                temp_r28=battleMGList[var_r31];
++                break;
++            }
+             var_r31 = BoardRandMod(6);
+--- a/src/game/board/shop.c
++++ b/src/game/board/shop.c
+@@ -284,2 +284,9 @@
+     else GetShopItems(shopPlayer);
++    int pool=Advanced(100,4,0x3bff);
++    if(pool!=0x3bff){
++        int ids[14],n=0;
++        for(int i=0;i<14;i++)if(i!=10 && (pool&(1<<i)))ids[n++]=i;
++        MixShuffle(MixKey(),100,ids,n);
++        if(n>=5)for(int i=0;i<5;i++)activeItemTbl[i]=ids[i];
++    }
+     if(MixEnabled(MIX_PRICE)) MixPrices(MixKey(),activeItemTbl,itemPriceTbl);
+--- a/src/game/board/window.c
++++ b/src/game/board/window.c
+@@ -24,4 +24,5 @@
+ static char amountText[2048];
+-static int amountBase,amountValue;
++static int amountBase,amountValue,starFee;
+ void BoardWinAmount(int original,int amount){
++    if(original==50){starFee=amount;return;}
+     amountBase=original;
+@@ -31,3 +32,3 @@
+ static int AmountMessage(void){
+-    if(!amountBase || amountValue==amountBase)return 0;
++    if(!amountBase || (amountValue==amountBase && (!starFee || starFee==50)))return 0;
+     const char *src=MessData_MesPtrGet(messDataPtr,winMess);
+@@ -40,3 +41,9 @@
+     for(size_t i=0;src[i];){
+-        if(src[i]=='0'+amountBase/10 && src[i+1]=='0' &&
++        if(amountBase==5 && src[i]=='5' && (!i || src[i-1]<'0' || src[i-1]>'9')){
++            if(src[i+1]=='0' && starFee>=10 && starFee<=99 && (src[i+2]<'0'||src[i+2]>'9')){
++                amountText[j++]='0'+starFee/10;amountText[j++]='0'+starFee%10;i+=2;found=1;continue;
++            }
++            if((src[i+1]<'0'||src[i+1]>'9') && len==1){amountText[j++]=digits[0];i++;found=1;continue;}
++        }
++        if(amountBase>=10 && src[i]=='0'+amountBase/10 && src[i+1]=='0' &&
+             (!i || src[i-1]<'0' || src[i-1]>'9') && (src[i+2]<'0' || src[i+2]>'9')){
+@@ -287,3 +294,3 @@
+     }
+-    amountBase=0;
++    starFee=amountBase=0;
+     winMess = mess;
+@@ -326,3 +333,3 @@
+     }
+-    amountBase=0;
++    starFee=amountBase=0;
+     winMess = mess;
+--- a/src/game/board/boo_house.c
++++ b/src/game/board/boo_house.c
+@@ -21,2 +21,3 @@
+ #include "game/hsfex.h"
++#include "game/board/randomizer.h"
+
+@@ -203,4 +204,6 @@
+     BoardPlayerIdleSet(currPlayer);
+-    if (BoardPlayerCoinsGet(currPlayer) < 5) {
++    if (BoardPlayerCoinsGet(currPlayer) < BOO_COINS) {
+         BoardWinCreate(0, MAKE_MESSID(7, 1), -1);
++        BoardWinAmount(50,BOO_STAR);
++        BoardWinAmount(5,BOO_COINS);
+         BoardWinWait();
+@@ -301,2 +304,4 @@
+         BoardWinCreateChoice(1, hostMesTbl[GWBoardGet()][1], BoardWinPortraitGet(), 0);
++        BoardWinAmount(50,BOO_STAR);
++        BoardWinAmount(5,BOO_COINS);
+         if (var_r27 == 0) {
+@@ -304,3 +309,3 @@
+         }
+-        if ((BoardPlayerCoinsGet(currPlayer) < 0x32) || (var_r26 == 0)) {
++        if ((BoardPlayerCoinsGet(currPlayer) < BOO_STAR) || (var_r26 == 0)) {
+             BoardWinChoiceDisable(1);
+@@ -389,3 +394,3 @@
+     }
+-    if (BoardPlayerCoinsGet(arg0) >= 0x32) {
++    if (BoardPlayerCoinsGet(arg0) >= BOO_STAR) {
+         for (var_r31 = 0; var_r31 < 4; var_r31++) {
+@@ -534,3 +539,3 @@
+
+-    for (var_r30 = 0; var_r30 < 0x32; var_r30++) {
++    for (var_r30 = 0; var_r30 < BOO_STAR; var_r30++) {
+         BoardPlayerCoinsAdd(currPlayer, -1);
+@@ -608,3 +613,3 @@
+
+-    for (var_r30 = 0; var_r30 < 5; var_r30++) {
++    for (var_r30 = 0; var_r30 < BOO_COINS; var_r30++) {
+         BoardPlayerCoinsAdd(currPlayer, -1);
+@@ -820,6 +825,6 @@
+         case 1:
+-            var_r30 = 0x32;
++            var_r30 = BOO_STAR;
+             break;
+         case 2:
+-            var_r30 = 5;
++            var_r30 = BOO_COINS;
+             break;
+--- a/src/game/board/item.c
++++ b/src/game/board/item.c
+@@ -36,2 +36,3 @@
+ #include "game/hsfex.h"
++#include "game/board/randomizer.h"
+ extern s32 rand8(void);
+@@ -1761,4 +1762,6 @@
+     BoardWinKill();
+-    if (BoardPlayerCoinsGet(currItemRestore) < 5) {
++    if (BoardPlayerCoinsGet(currItemRestore) < BOO_COINS) {
+         BoardWinCreate(2, MAKE_MESSID(18, 22), 3);
++        BoardWinAmount(50,BOO_STAR);
++        BoardWinAmount(5,BOO_COINS);
+         BoardWinWait();
+@@ -1784,4 +1787,6 @@
+                 BoardWinCreateChoice(4, MAKE_MESSID(18, 24), 3, 0);
++        BoardWinAmount(50,BOO_STAR);
++        BoardWinAmount(5,BOO_COINS);
+                 BoardWinAttrSet(0x10);
+-                if (BoardPlayerCoinsGet(currItemRestore) < 50 || var_r28 == 0) {
++                if (BoardPlayerCoinsGet(currItemRestore) < BOO_STAR || var_r28 == 0) {
+                     BoardWinChoiceDisable(1);
+@@ -1792,3 +1797,3 @@
+                 if (GWPlayer[currItemRestore].com) {
+-                    if (var_r28 != 0 && BoardPlayerCoinsGet(currItemRestore) >= 50) {
++                    if (var_r28 != 0 && BoardPlayerCoinsGet(currItemRestore) >= BOO_STAR) {
+                         BoardComKeySetDown();
+@@ -1805,3 +1810,3 @@
+                 case 0:
+-                    for (var_r31 = 0; var_r31 < 5; var_r31++) {
++                    for (var_r31 = 0; var_r31 < BOO_COINS; var_r31++) {
+                         BoardPlayerCoinsAdd(currItemRestore, -1);
+@@ -1863,3 +1868,3 @@
+                 case 1:
+-                    for (var_r31 = 0; var_r31 < 50; var_r31++) {
++                    for (var_r31 = 0; var_r31 < BOO_STAR; var_r31++) {
+                         BoardPlayerCoinsAdd(currItemRestore, -1);
+@@ -2638,2 +2643,4 @@
+             }
++            int bag=Advanced(104,4,8191);
++            if(bag!=8191)itemBagItems[i]=AllowedIndex(bag,MixDraw(MixKey(),104,i+3*currItemRestore,360360));
+         }
+@@ -2713,2 +2720,4 @@
+             }
++            int bag=Advanced(104,4,8191);
++            if(bag!=8191)itemBagItems[i]=AllowedIndex(bag,MixDraw(MixKey(),104,i+3*currItemRestore,360360));
+         }
+--- a/src/game/board/space.c
++++ b/src/game/board/space.c
+@@ -358,3 +358,4 @@
+     int order[]={0,1,2,3,4,5,6,7};
+-    int mixed=MixEnabled(MIX_STAR),attempt=0;
++    int allowed=Advanced(94,2,255);
++    int mixed=MixEnabled(MIX_STAR)||allowed!=255,attempt=0;
+     star_total = GWSystem.star_total;
+@@ -382,3 +383,6 @@
+ begin:
+-    if(mixed==2 && attempt==8)return star_pos;
++    if(mixed==2 && attempt==8){
++        if(allowed==255)return star_pos;
++        allowed=255;attempt=0; // scripted restrictions take priority
++    }
+     if(mixed && attempt==8){
+@@ -390,3 +394,3 @@
+     random_pos = mixed ? order[attempt++] : BoardRandMod(8);
+-    if (star_pos == random_pos || BoardStarSpaceTypeGet(random_pos) == 10) {
++    if (!(allowed & (1<<random_pos)) || star_pos == random_pos || BoardStarSpaceTypeGet(random_pos) == 10) {
+         goto begin;
+@@ -558,3 +562,6 @@
+     BoardSpace *space_ptr = BoardSpaceGet(0, space);
+-    switch (space_ptr->type) {
++    int resolved=space_ptr->type;
++    if(resolved==BATTLE_SPACE && Advanced(128,1,4)<4 &&
++       MixDraw(MixKey(),128,space*4+player,4)>=Advanced(128,1,4))resolved=BLUE_SPACE;
++    switch (resolved) {
+         case BLUE_SPACE:
+--- a/src/game/board/fortune.c
++++ b/src/game/board/fortune.c
+@@ -14,2 +14,3 @@
+ #include "game/objsub.h"
++#include "game/board/randomizer.h"
+
+@@ -161,3 +162,3 @@
+    }
+-	if (PartyRuleEnabled(RULE_Fortune)) {
++	if (Advanced(97,2,63)!=63 || PartyRuleEnabled(RULE_Fortune)) {
+        // Use the original direct award sequence for all four seats.
+@@ -327,4 +328,4 @@
+ {
+-	if (PartyRuleEnabled(RULE_Fortune)) {
+-    	comPrize = ChaosPick(6);
++	if (Advanced(97,2,63)!=63 || PartyRuleEnabled(RULE_Fortune)) {
++    	comPrize = Advanced(97,2,63)==63 ? ChaosPick(6) : AllowedIndex(Advanced(97,2,63),ChaosPick(60));
+        comPlayer1 = ChaosPick(4);
+--- a/src/game/board/last5.c
++++ b/src/game/board/last5.c
+@@ -17,2 +17,3 @@
+ #include "ext_math.h"
++#include "game/board/randomizer.h"
+
+@@ -1659,2 +1660,8 @@
+    work->choices[3] = choice2;
++    int mask=Advanced(99,1,15);
++    if(mask!=15){
++        if(GWBoardGet()==BOARD_ID_MAIN1 || GWBoardGet()==BOARD_ID_MAIN3)mask&=~2;
++        if(!mask)mask=1;
++        for(int i=0;i<4;i++)work->choices[i]=1+AllowedIndex(mask,i);
++    }
+    work->model = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BLAST5, 10), NULL, 0);
+@@ -1706,3 +1713,3 @@
+                    work->choice = BoardRandMod(4);
+-				} while(work->choices[work->choice] == choice);
++				} while(work->choices[work->choice] == choice && (work->choices[0]!=work->choices[1] || work->choices[0]!=work->choices[2]));
+                OSs8tof32(&work->choices[work->choice], &time);
+--- a/src/game/board/bowser.c
++++ b/src/game/board/bowser.c
+@@ -21,2 +21,3 @@
+ #include "game/hsfex.h"
++#include "game/board/randomizer.h"
+
+@@ -1226,2 +1227,12 @@
+     while(1) {
++        int events=Advanced(96,1,15);
++        if(events!=15){
++            if(!coins)events&=~1;
++            if(item_full || GWSystem.turn==GWSystem.max_turn)events&=~8;
++            if(events){
++                GWSystem.bowser_event=AllowedIndex(events,BoardRandMod(12));
++                if(!GWSystem.bowser_event)GWSystem.bowser_loss=BoardRandMod(3);
++                break;
++            }
++        }
+         chance = BoardRandMod(100);
+--- a/src/game/board/lottery.c
++++ b/src/game/board/lottery.c
+@@ -29,2 +29,3 @@
+ #include "game/board/shop.h"
++#include "game/board/randomizer.h"
+ #endif
+@@ -1691,2 +1692,4 @@
+     var_r28 = (BoardRandFloat() < 0.5f) ? 1 : 0;
++    int prize=Advanced(108,1,0);
++    if(prize==1 || prize==2)var_r28=prize-1;
+     memset(coinMdl, 0, sizeof(coinMdl));
+--- a/src/game/board/mg_setup.c
++++ b/src/game/board/mg_setup.c
+@@ -353,2 +353,21 @@
+     var_r30 = 0;
++    if(FilterMG() && var_r19){
++        int pool[64],count=0;
++        // Relax history, then exclusions only if the selected game list has no match.
++        for(int pass=0;pass<3 && !count;pass++){
++            for(int i=0;i<var_r19 && count<64;i++){
++                int id=temp_r25[i];
++                if(pass<2 && ExcludedMG(id))continue;
++                if(!pass && !Advanced(125,1,0) && BoardMGSetupPlaySearch(mgType,401+id))continue;
++                pool[count++]=i;
++            }
++        }
++        MixShuffle(MixKey(),109+mgType,pool,count);
++        for(;var_r30<arg0->field01_bit0;var_r30++){
++            int index=pool[var_r30%count],id=temp_r25[index];
++            activeMG[var_r30].unk_03=GWMGAvailGet(401+id)!=0;
++            activeMG[var_r30].unk_04=temp_r26[index];
++            activeMG[var_r30].unk_02=id;
++        }
++    }
+     while (var_r30 < arg0->field01_bit0) {
+--- a/src/REL/mstory3Dll/result_seq.c
++++ b/src/REL/mstory3Dll/result_seq.c
+@@ -23,2 +23,3 @@
+ #include "ext_math.h"
++#include "game/board/randomizer.h"
+
+@@ -1383,5 +1384,5 @@
+     if (lbl_1_bss_1580.unk04 != 0) {
+-        fn_1_9A64(0);
+-        fn_1_9A64(1);
+-        fn_1_9A64(2);
++        int order[3];
++        int n=BonusOrder(order,MixKey());
++        for(int i=0;i<n;i++)fn_1_9A64(order[i]);
+     }
+--- a/src/REL/resultDll/main.c
++++ b/src/REL/resultDll/main.c
+@@ -26,2 +26,3 @@
+ #include "game/esprite.h"
++#include "game/board/randomizer.h"
+ #endif
+@@ -983,3 +984,5 @@
+             for (i = 0; i < 4; i++) {
+-                coin = GWPlayerCoinWinGet(i) + GWPlayerCoinCollectGet(i);
++                coin = GWPlayerCoinWinGet(i);
++                if(coin==10 && Advanced(126,2,0))coin=Advanced(126,2,0);
++                coin += GWPlayerCoinCollectGet(i);
+                 coinMul = GWLuckyValueGet();

@@ -1,0 +1,87 @@
+--- a/src/port/online.cpp
++++ b/src/port/online.cpp
+@@ -1,6 +1,8 @@
+-#define WIN32_LEAN_AND_MEAN
+-#define NOMINMAX
+-#include <windows.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#include <cerrno>
++#include <cstddef>
+ #include <cstdint>
+ #include <cstdlib>
+ #include <cstring>
+@@ -13,14 +15,14 @@
+ }
+ 
+ namespace {
+-HANDLE channel=INVALID_HANDLE_VALUE;
++int channel=-1;
+ uint32_t tick;
+-bool transfer(void *data,DWORD size,bool send) {
++bool transfer(void *data,size_t size,bool writing) {
+     auto p=static_cast<unsigned char*>(data);
+     while(size) {
+-        DWORD n=0;
+-        BOOL ok=send ? WriteFile(channel,p,size,&n,nullptr) : ReadFile(channel,p,size,&n,nullptr);
+-        if (!ok || !n) return false;
++        auto n=writing ? ::send(channel,p,size,MSG_NOSIGNAL) : ::recv(channel,p,size,0);
++        if(n<0 && errno==EINTR) continue;
++        if(n<=0) return false;
+         p+=n;
+         size-=n;
+     }
+@@ -33,11 +35,17 @@
+     const char* token=std::getenv("PB_ONLINE_PIPE");
+     if (!token) return 0;
+     if (strlen(token)!=32 || strspn(token,"0123456789abcdef")!=32) return -1;
+-    auto path=std::string("\\\\.\\pipe\\mp4-")+token;
+-    channel=CreateFileA(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,
+-                        SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION,nullptr);
++    const char* dir=std::getenv("PB_PIPE_DIR");
++    if (!dir || dir[0]!='/') return -1;
++    auto path=std::string(dir)+"/mp4-"+token;
++    sockaddr_un addr{};
++    if(path.size()>=sizeof(addr.sun_path)) return -1;
++    addr.sun_family=AF_UNIX;
++    std::memcpy(addr.sun_path,path.c_str(),path.size()+1);
++    channel=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
++    if(channel<0 || connect(channel,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))<0) return -1;
+     int seed=0;
+-    if (channel==INVALID_HANDLE_VALUE || !transfer(&seed,4,false) || seed<=0) return -1;
++    if (channel==-1 || !transfer(&seed,4,false) || seed<=0) return -1;
+     unsigned len=0;
+     unsigned char data[2048];
+     if(!transfer(&len,4,false) || len>sizeof(data)) return -1;
+@@ -47,7 +55,7 @@
+         aurora::gx::texture::set_content_cache_budget_for_testing(16ull * 1024 * 1024);
+     return seed;
+ }
+-extern "C" int OnlineEnabled() { return channel!=INVALID_HANDLE_VALUE; }
++extern "C" int OnlineEnabled() { return channel!=-1; }
+ extern "C" unsigned char OnlineLocalEventMusic(void);
+ extern "C" unsigned char onlineEventMusic;
+ extern "C" int OnlineExchange(PADStatus* pads,uint32_t scene,uint32_t rng,uint32_t digest,uint32_t end) {
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -270,7 +270,7 @@
+ }
+ 
+ static std::filesystem::path calculate_config_path() {
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__linux__)
+     // Opt in per installation. Never fall back to a real profile on a write failure.
+     if (const char* base = SDL_GetBasePath()) {
+         const auto dir = std::filesystem::path(reinterpret_cast<const char8_t*>(base));
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -59,7 +59,7 @@
+     set(PARTY_BOARD_SHORT_VERSION_STRING "0.0.0")
+ endif ()
+ 
+-if(WIN32)
++if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+     set(PARTY_BOARD_WC_DESCRIBE "USA Rev 0 - Online 5")
+ endif()
+ 

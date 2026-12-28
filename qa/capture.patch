@@ -1,0 +1,45 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -28,6 +28,35 @@
+ #include <aurora/aurora.h>
+ #include <aurora/event.h>
+ #include <stdlib.h>
++#include <dolphin/gx/GXAurora.h>
++#include <stdio.h>
++static void qaCapture(void) {
++    static AuroraReadbackStream stream;
++    static u8 data[640*480*2];
++    static u32 pending, frame;
++    static int scene = -1;
++    if (!getenv("PB_CAPTURE") || !getenv("PB_LOCAL_PADS")) return;
++    if (scene != omcurovl) { scene = omcurovl; frame = 0; }
++    ++frame;
++    if (pending) {
++        AuroraReadbackDest dst = {pending,data,sizeof(data),0};
++        if (AuroraReadbackGet(stream,&dst,1) && dst.found) {
++            char path[80];
++            snprintf(path,sizeof(path),"scene-%u-%05u.rgb565",pending>>16,pending&65535);
++            FILE *fp=fopen(path,"wb");
++            if(fp){fwrite(data,1,sizeof(data),fp);fclose(fp);}
++            pending=0;
++        }
++    }
++    if (pending || frame>65000 || (frame%300 && !(getenv("PB_TICKET") && scene==89 && frame>=3900 && frame<=4200 && frame%10==0) && !(scene==DLL_m402dll && frame>1700 && frame%10==0))) return;
++    if(!stream) stream=AuroraReadbackCreateStream();
++    GXSetTexCopySrc(0,0,640,480);
++    GXSetTexCopyDst(640,480,GX_TF_RGB565,0);
++    GXCopyTex(data,0);
++    AuroraReadbackCopySrc src = {((u32)scene<<16)|frame,data};
++    if(AuroraReadbackCaptureCopies(stream,&src,1)) pending=(u32)src.key;
++}
++
+
+ const char *__asan_default_options()
+ {
+@@ -252,5 +281,6 @@
+         pfDrawFonts();
+ #ifdef TARGET_PC
+         CheckTurnPicture();
++        qaCapture();
+ #endif
+         HuPerfEnd(1);

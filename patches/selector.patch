@@ -1,0 +1,112 @@
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -168,10 +168,24 @@
+              GWPlayerCfg[i].pad_idx = i;
+          }
+          BootInitForSkippedSequence();
+-         if (getenv("PB_ONLINE_PIPE") && getenv("PB_MATCH") && getenv("PB_SEATS")) {
++         if ((getenv("PB_ONLINE_PIPE") || getenv("PB_ARCADE")) && getenv("PB_MATCH") && getenv("PB_SEATS")) {
+              int id = atoi(getenv("PB_MATCH"));
+              int seats = atoi(getenv("PB_SEATS"));
+-             if ((id == 401 || id == 402 || id == 407 || id == 418 || id == 439) && seats >= 2 && seats <= 4) {
++             int local = !getenv("PB_ONLINE_PIPE");
++             if (id >= 401 && id <= (local ? 463 : 443) && id != 444 && id != 452 && id != 454 &&
++                 seats >= (local ? 1 : 2) && seats <= 4) {
++                 int type = mgInfoTbl[id-401].type;
++                 const char *chars = local ? getenv("PB_CAST") : NULL;
++                 const char *level = local ? getenv("PB_LEVEL") : NULL;
++                 int diff = level && *level >= '0' && *level <= '3' ? *level-'0' : 2;
++                 int used = 0;
++                 if (chars && strlen(chars) != 4) chars = NULL;
++                 for (i=0; chars && i<4; i++) {
++                     int n = chars[i]-'0';
++                     if (n<0 || n>7 || (used & (1<<n))) chars = NULL;
++                     else used |= 1<<n;
++                 }
++                 mgPracticeEnableF = type==7 && id!=433;
+                  GWSystem.mg_next = id - 401;
+                  GWSystem.board = GWSystem.player_curr = 0;
+                  GWMGTypeSet(-1);
+@@ -179,16 +193,22 @@
+                  _ClearFlag(0x10008);
+                  _SetFlag(11);
+                  for (i=0;i<4;i++) {
+-                     GWPlayer[i].character = GWPlayerCfg[i].character = i;
+-                     GWPlayer[i].team = GWPlayerCfg[i].group = mgInfoTbl[id-401].type == 1 ? i != 0 : i;
++                     GWPlayer[i].character = GWPlayerCfg[i].character = chars ? chars[i]-'0' : i;
++                     GWPlayer[i].team = GWPlayerCfg[i].group = type==2 || id==433 ? i/2 : type==1 || type==6 || id==450 ? i!=0 : i;
+                      GWPlayer[i].com = GWPlayerCfg[i].iscom = i >= seats;
+-                     GWPlayer[i].diff = GWPlayerCfg[i].diff = 2;
++                     GWPlayer[i].diff = GWPlayerCfg[i].diff = diff;
+                      GWPlayer[i].port = i;
+                  }
+                  CharDataClose(-1);
+                  for (i=0;i<4;i++) CharMotionInit(GWPlayerCfg[i].character);
+                  HuAudSndCharGrpSet(-1);
+-                 omOvlCallEx(DLL_instdll, 1, 0, 0);
++                 if (id>=445 && id<=450) {
++                     const int opponents[]={9,11,10,14,12,8}, boards[]={0,3,2,1,4,5};
++                     GWSystem.board=boards[id-445];
++                     GWPlayerCfg[1].character=opponents[id-445];
++                     if (id==450) GWMGAvailSet(450);
++                 }
++                 omOvlCallEx(type>=5 ? mgInfoTbl[id-401].ovl : DLL_instdll, 1, 0, 0);
+                  HuPrcEnd();
+                  for (;;) HuPrcVSleep();
+              }
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -5,6 +5,7 @@
+ #include "game/object.h"
+ #include "game/gamework_data.h"
+ #include "port/main.h"
++int ArcadeReturned;
+ extern int OnlineEnabled(void);
+ extern int OnlineExchange(PADStatus *,u32,u32,u32,u32);
+ extern u32 OnlineRandomState(void);
+@@ -210,6 +211,12 @@
+         RumbleBit = PADRead(status);
+         PADClamp(status);
+ #ifdef TARGET_PC
++        if (omcurovl == DLL_bootdll && omovlevtno == 1 && getenv("PB_ARCADE") && !OnlineEnabled()) {
++            HuPadRumbleAllStop();
++            ArcadeReturned = 1;
++            PartyBoard_IsRunning = FALSE;
++            return;
++        }
+         if (OnlineEnabled()) {
+             u32 digest = 2166136261u;
+             const unsigned char *p = (const unsigned char *)GWPlayer;
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -44,6 +44,7 @@
+ static bool mainCalled = false;
+
+ AuroraInfo auroraInfo;
++extern "C" int ArcadeReturned;
+ std::filesystem::path PartyBoard_ConfigPath;
+
+ aurora::Module PartyBoardMainLog("partyboard::main");
+@@ -409,6 +410,14 @@
+     partyboard::config::FinishRegistration();
+
+     PartyBoard_ConfigPath = calculate_config_path();
++    if (std::getenv("PB_MATCH") && (std::getenv("PB_ARCADE") || std::getenv("PB_ONLINE_PIPE"))) {
++        const auto source = PartyBoard_ConfigPath / "config.json";
++        PartyBoard_ConfigPath /= "Selector/";
++        std::error_code ec;
++        std::filesystem::create_directories(PartyBoard_ConfigPath, ec);
++        if (ec || !std::filesystem::copy_file(source, PartyBoard_ConfigPath / "config.json",
++                std::filesystem::copy_options::overwrite_existing, ec)) return 45;
++    }
+
+     partyboard::config::LoadFromUserPreferences();
+     EnsureInitialPipelineCache(PartyBoard_ConfigPath);
+@@ -583,5 +592,5 @@
+     partyboard::ui::shutdown();
+     aurora_shutdown();
+
+-    return 0;
+-}
++    return ArcadeReturned ? 46 : 0;
++}

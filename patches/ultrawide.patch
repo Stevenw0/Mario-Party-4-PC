@@ -1,0 +1,53 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -169,4 +169,5 @@
+     const int supported = AutoWideScene(omcurovl, online);
+     const int force = mode == 2 && !online;
++    int fitWide = 0;
+     float width = 1.0f;
+     if (force || ((mode == 0 || mode == 2) && supported)) {
+@@ -174,13 +175,17 @@
+         if (size.native_fb_height && size.native_fb_width) {
+             float aspect = (float)size.native_fb_width / size.native_fb_height;
+-            if ((force && aspect > 4.0f/3.0f && aspect <= 2.4f) ||
+-                (aspect > 1.59f && aspect < 1.61f) ||
+-                (aspect > 1.77f && aspect < 1.79f))
++            // Never disclose additional scenery online beyond the supported 16:9 camera.
++            if (aspect > 16.0f / 9.0f && !(force && aspect <= 2.4f)) {
++                fitWide = 1;
++                width = 4.0f / 3.0f;
++            } else if (aspect > 4.0f / 3.0f) {
+                 width = aspect * 0.75f;
++            }
+         }
+     }
+     PBViewWidth = width;
+     static int lastPolicy = -1;
+-    AuroraViewportPolicy policy = width > 1.0f || mode == 3 ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT;
++    AuroraViewportPolicy policy = fitWide ? AURORA_VIEWPORT_FIT_WIDE :
++        width > 1.0f || mode == 3 ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT;
+     if (lastPolicy != (int)policy) {
+         AuroraSetViewportPolicy(policy);
+--- a/src/port/display.hpp
++++ b/src/port/display.hpp
+@@ -7,8 +7,10 @@
+ namespace partyboard::display {
+ struct Preset { int width, height; const char *label; };
+-inline constexpr std::array<Preset, 9> sizes{{
++inline constexpr std::array<Preset, 15> sizes{{
+     {1280, 960, "1280 x 960"}, {640, 480, "640 x 480"}, {960, 720, "960 x 720"},
+     {1280, 720, "1280 x 720"}, {1600, 900, "1600 x 900"}, {1920, 1080, "1920 x 1080"},
+-    {1280, 800, "1280 x 800"}, {2560, 1440, "2560 x 1440"}, {3840, 2160, "3840 x 2160"}
++    {1280, 800, "1280 x 800"}, {2560, 1440, "2560 x 1440"}, {3840, 2160, "3840 x 2160"},
++    {1440, 900, "1440 x 900"}, {1680, 1050, "1680 x 1050"}, {1920, 1200, "1920 x 1200"},
++    {1680, 720, "1680 x 720"}, {2560, 1080, "2560 x 1080"}, {3440, 1440, "3440 x 1440"}
+ }};
+
+--- a/src/port/ui/overlay.cpp
++++ b/src/port/ui/overlay.cpp
+@@ -138,4 +138,5 @@
+         wait < 0 ? std::string("Local") : fmt::format("Sync {:.2f} ms  Ping N/A", wait/1000.0));
+     if (save) {
++        report += fmt::format("\nRender {}x{}",size.fb_width,size.fb_height);
+         auto dir = PartyBoard_ConfigPath / "Diagnostics";
+         std::error_code ec;

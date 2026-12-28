@@ -1,0 +1,60 @@
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -186,4 +186,13 @@
+                      else used |= 1<<n;
+                  }
++                 const char *order = local && getenv("PB_SERIES") ? getenv("PB_ORDER") : NULL;
++                 const char *mask = order ? getenv("PB_HUMAN_MASK") : NULL;
++                 if (order && strlen(order)!=4) order=NULL;
++                 used=0;
++                 for(i=0;order && i<4;i++){
++                     int n=order[i]-'0';
++                     if(n<0 || n>3 || (used&(1<<n)))order=NULL;
++                     else used|=1<<n;
++                 }
+                  mgPracticeEnableF = type==7 && id!=433;
+                  GWSystem.mg_next = id - 401;
+@@ -199,4 +208,10 @@
+                      GWPlayer[i].diff = GWPlayerCfg[i].diff = diff;
+                      GWPlayer[i].port = i;
++                     if(order && mask){
++                         int port=order[i]-'0';
++                         GWPlayer[i].port=GWPlayerCfg[i].pad_idx=port;
++                         GWPlayer[i].com=GWPlayerCfg[i].iscom=!(atoi(mask)&(1<<port));
++                         GWPlayer[i].coin_win=GWPlayer[i].coin_collect=0;
++                     }
+                  }
+                  CharDataClose(-1);
+--- a/src/game/objmain.c
++++ b/src/game/objmain.c
+@@ -10,4 +10,10 @@
+ #include "game/minigame_seq.h"
+ #include "game/window.h"
++#ifdef TARGET_PC
++#include "game/objsub.h"
++#include "game/gamework_data.h"
++#include <stdio.h>
++#include <stdlib.h>
++#endif
+
+ #define OM_OVL_HIS_MAX 16
+@@ -150,4 +156,19 @@
+ void omOvlReturnEx(s16 level, s16 arg2)
+ {
++#ifdef TARGET_PC
++    // Capture before the overlay is unloaded and omSysExitReq reset.
++    if(!omSysExitReq && getenv("PB_SERIES") && getenv("PB_ARCADE") &&
++       !getenv("PB_ONLINE_PIPE") && getenv("PB_MATCH") && !_CheckFlag(FLAG_ID_MAKE(1,12))){
++        int id=atoi(getenv("PB_MATCH"));
++        if(id>=401 && id<=443 && omcurovl==mgInfoTbl[id-401].ovl){
++            FILE *out=fopen("profile/Selector/series-result.txt","wb");
++            if(out){
++                fprintf(out,"%s %d",getenv("PB_SERIES"),id);
++                for(int i=0;i<4;i++)fprintf(out," %d %d",GWPlayer[i].coin_win,GWPlayer[i].coin_collect);
++                fclose(out);
++            }
++        }
++    }
++#endif
+     omovlhisidx -= level;
+     OSReport("objman>Ovl Return %d=%d(%d)\n", level, omovlhisidx, arg2);

@@ -1,0 +1,76 @@
+--- a/src/game/board/space.c
++++ b/src/game/board/space.c
+@@ -1,3 +1,5 @@
++#include <stdlib.h>
++int qaTicketFinished;
+ #include "game/board/space.h"
+ #include "game/board/battle.h"
+ #include "game/board/lottery.h"
+@@ -638,6 +640,23 @@
+     s32 is_star;
+     BoardSpace *space_ptr;
+     BoardSpace *star_space;
++    if (getenv("PB_TICKET") && !qaTicketFinished && GWPlayer[player].com) {
++        int spot=BoardSpaceFlagSearch(0,0x10000000);
++        if(spot>0) {
++            Vec oldPos, ticketPos;
++            int oldSpace=GWPlayer[player].space_curr;
++            BoardPlayerPosGet(player,&oldPos);
++            BoardSpacePosGet(0,spot,&ticketPos);
++            GWPlayer[player].space_curr=spot;
++            BoardPlayerPosSetV(player,&ticketPos);
++            BoardPlayerCoinsSet(player,20);
++            BoardLotteryExec();
++            GWPlayer[player].space_curr=oldSpace;
++            BoardPlayerPosSetV(player,&oldPos);
++            qaTicketFinished=1;
++            return 1;
++        }
++    }
+     if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
+         space_ptr = BoardSpaceGet(0, space);
+         if (space_ptr->flag & 0x180000) {
+--- a/src/game/board/lottery.c
++++ b/src/game/board/lottery.c
+@@ -1,3 +1,5 @@
++#include <stdlib.h>
++#include <stdio.h>
+ #include "types.h"
+ #include "game/board/lottery.h"
+ #include "game/audio.h"
+@@ -78,6 +80,15 @@
+ static void InitTicketPrizes(void);
+ static void ExecTicketFocus(s32 arg0);
+ static void TicketRefresh(ANIMBMP *arg0) {
++    if(getenv("PB_TICKET")){
++        FILE *f=fopen("scratch.log","a");
++        if(f) {
++            int n=0;
++            for(int i=0;i<arg0->sizeX*arg0->sizeY;i++) n+=((u16*)arg0->data)[i]!=0;
++            fprintf(f,"%d\n",n);
++            fclose(f);
++        }
++    }
+     DCFlushRange(arg0->data, arg0->sizeX * arg0->sizeY * 2);
+ #ifdef OPTIMIZED_TEXTURE_LOADING
+     // PC cache keys include the texture version, not writes to its pixels.
+@@ -502,7 +513,7 @@
+     }
+     PayEnterFee(var_r27);
+     var_r25 = BoardRandMod(100) & 0xFF;
+-    if (var_r25 < 50) {
++    if (!getenv("PB_TICKET") && var_r25 < 50) {
+         ExecBallGame();
+     }
+     else {
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -258,6 +258,8 @@
+                 }
+                 if(TrialQueueId()) finished=0;
+             }
++            extern int qaTicketFinished;
++            if (qaTicketFinished && ++qaTicketFinished > 180) finished=1;
+             onlineRumbleMask = 0;
+             for (int port=0; port<4; ++port)
+                 if (RumbleBit & chanTbl[port]) onlineRumbleMask |= 1u << port;

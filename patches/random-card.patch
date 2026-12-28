@@ -1,0 +1,9 @@
+--- a/lib/dolphin/card.cpp
++++ b/lib/dolphin/card.cpp
+@@ -70,5 +70,5 @@
+     const std::string mode(id);
+     if (mode == "H") suffix = "-Chaos1";
+-    if (((mode.size() == 7 && mode[0] == 'P') || (mode.size() == 14 && mode[0] == 'X')) && mode.find_first_not_of("0123456789ABCDEF", 1) == std::string::npos)
++    if (((mode.size() == 7 && (mode[0] == 'P' || mode[0] == 'R')) || (mode.size() == 14 && mode[0] == 'X')) && mode.find_first_not_of("0123456789ABCDEF", 1) == std::string::npos)
+       suffix = "-" + mode;
+   }

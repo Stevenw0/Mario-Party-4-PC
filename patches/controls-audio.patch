@@ -1,0 +1,790 @@
+--- a/src/game/window.c
++++ b/src/game/window.c
+@@ -59,6 +59,18 @@
+
+ static ANIMDATA *iconAnim;
+ #ifdef TARGET_PC
++int PartyButtonMask(HUSPRITE *sprite) {
++    for (int w=0; w<32; ++w) {
++        WindowData *win = &winData[w];
++        if (win->group < 0) continue;
++        for (int i=10; i<30; ++i) {
++            int id = win->sprite_id[i];
++            if (id >= 0 && id < HUSPR_MAX && &HuSprData[id] == sprite)
++                return win->active_pad & ~win->player_disable & 15;
++        }
++    }
++    return 0;
++}
+ int PartyButtonAtlas(const ANIMDATA *anim) { return anim && anim == iconAnim; }
+ #endif
+ static ANIMDATA *cursorAnim;
+--- a/src/game/sprput.c
++++ b/src/game/sprput.c
+@@ -8,6 +8,9 @@
+
+ #ifdef TARGET_PC
+ #include <assert.h>
++extern int PartyButtonAtlas(const ANIMDATA *);
++extern int PartyButtonMask(HUSPRITE *);
++static int promptMask;
+ #endif
+
+ static void *bmpNoCC[8];
+@@ -133,6 +136,9 @@
+                 continue;
+             }
+             GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
++#ifdef TARGET_PC
++            promptMask = PartyButtonAtlas(anim) ? PartyButtonMask(sprite) : 0;
++#endif
+             HuSprTexLoad(anim, layer->bmpNo, 0, sprite->wrapS, sprite->wrapT, (sprite->attr & HUSPR_ATTR_LINEAR) ? GX_LINEAR : GX_NEAR);
+             if(layer->alpha != 255 || color_sum != 255*4) {
+                 color.a = (u16)(sprite->a*layer->alpha) >> 8;
+@@ -197,9 +203,9 @@
+     ANIMBMP *bmp_ptr = &anim->bmp[bmp];
+ #ifdef TARGET_PC
+     extern int PartyButtonAtlas(const ANIMDATA *);
+-    extern ANIMBMP *PartyButtonGlyph(int index);
++    extern ANIMBMP *PartyButtonGlyph(int index, int mask);
+     if (PartyButtonAtlas(anim)) {
+-        ANIMBMP *glyph = PartyButtonGlyph(bmp);
++        ANIMBMP *glyph = PartyButtonGlyph(bmp, promptMask);
+         if (glyph) bmp_ptr = glyph;
+     }
+ #endif
+--- a/src/port/prompt_icons.hpp
++++ b/src/port/prompt_icons.hpp
+@@ -5,19 +5,34 @@
+ #include <SDL3/SDL_gamepad.h>
+ #include <algorithm>
+
++#include <SDL3/SDL_keyboard.h>
++#include <cstdlib>
++#include <cstring>
++#include <map>
++extern "C" int OnlineEnabled();
+ namespace {
+-int localLayout() {
+-    int saved = partyboard::getSettings().game.promptLayout.getValue();
+-    if (saved >= 1 && saved <= 3) return saved;
+-    for (unsigned port=0; port<4; ++port) {
+-        switch (PADGetControllerType(port)) {
+-            case PAD_TYPE_PS3: case PAD_TYPE_PS4: case PAD_TYPE_PS5: return 3;
+-            case PAD_TYPE_XBOX360: case PAD_TYPE_XBOXONE: case PAD_TYPE_STANDARD: return 2;
+-            case PAD_TYPE_UNKNOWN: break;
+-            default: return 1;
+-        }
++int promptPort(int mask, const char *local) {
++    if (mask!=1 && mask!=2 && mask!=4 && mask!=8) return -1;
++    int port = mask==1 ? 0 : mask==2 ? 1 : mask==4 ? 2 : 3;
++    if (!local) return port;
++    if (std::strlen(local)!=2 || local[0]<'0' || local[0]>'3' || local[1]<'1' ||
++        local[1]>'4' || local[0]-'0'+local[1]-'0'>4) return -1;
++    port -= local[0]-'0';
++    return port>=0 && port<local[1]-'0' ? port : -1;
++}
++int localLayout(int port) {
++    if (port<0) return 1;
++    auto &input=partyboard::getSettings().game;
++    int saved=input.portLayout[port].getValue();
++    if (saved<0 || saved>4) saved=input.promptLayout.getValue();
++    if (saved >= 1 && saved <= 4) return saved;
++    u32 count=0;
++    if (PADGetIndexForPort(port)<0 && PADGetKeyButtonBindings(port,&count)) return 4;
++    switch (PADGetControllerType(port)) {
++        case PAD_TYPE_PS3: case PAD_TYPE_PS4: case PAD_TYPE_PS5: return 3;
++        case PAD_TYPE_XBOX360: case PAD_TYPE_XBOXONE: case PAD_TYPE_STANDARD: return 2;
++        default: return 1;
+     }
+-    return 1;
+ }
+
+ // Draw labels in the original 24-pixel message cells. No controller settings
+@@ -36,15 +51,29 @@
+         case 'T': rows="11111001000010000100001000010000100";break;
+         case '1': rows="00100011000010000100001000010001110";break;
+         case '2': rows="01110100010000100010001000100011111";break;
+-        default: return false;
++        default: {
++            // Column bitmaps for other physical keyboard labels.
++            static constexpr unsigned char font[][5] = {
++                {62,81,73,69,62},{0,66,127,64,0},{66,97,81,73,70},{33,65,69,75,49},
++                {24,20,18,127,16},{39,69,69,69,57},{60,74,73,73,48},{1,113,9,5,3},
++                {54,73,73,73,54},{6,73,73,41,30},
++                {126,17,17,17,126},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,34,28},
++                {127,73,73,73,65},{127,9,9,9,1},{62,65,73,73,122},{127,8,8,8,127},
++                {0,65,127,65,0},{32,64,65,63,1},{127,8,20,34,65},{127,64,64,64,64},
++                {127,2,12,2,127},{127,4,8,16,127},{62,65,65,65,62},{127,9,9,9,6},
++                {62,65,81,33,94},{127,9,25,41,70},{38,73,73,73,50},{1,1,127,1,1},
++                {63,64,64,64,63},{31,32,64,32,31},{63,64,56,64,63},{99,20,8,20,99},
++                {3,4,120,4,3},{97,81,73,69,67}};
++            int n=c>='A' && c<='Z' ? c-'A'+10 : c>='0' && c<='9' ? c-'0' : -1;
++            return n>=0 && (font[n][x] & (1<<y));
++        }
+     }
+     return rows[5*y+x]=='1';
+ }
+-int mappedGlyph(int index) {
++int mappedGlyph(int index, unsigned port) {
+     if (index < 2 || index > 5) return index;
+     static constexpr PADButton face[] = {PAD_BUTTON_A, PAD_BUTTON_B, PAD_BUTTON_X, PAD_BUTTON_Y};
+-    for (unsigned port=0; port<4; ++port) {
+-        if (PADGetControllerType(port)==PAD_TYPE_UNKNOWN) continue;
++    if (PADGetControllerType(port)!=PAD_TYPE_UNKNOWN) {
+         u32 count=0;
+         auto *buttons=PADGetButtonMappings(port,&count);
+         for (u32 i=0; i<count; ++i) {
+@@ -57,20 +86,48 @@
+                 default: return -1;
+             }
+         }
+-        break;
+     }
+     return index;
++}
++const char *keyboardLabel(int port, int index) {
++    u32 count=0;
++    int code=-1;
++    if (index==0 || (index>=6 && index<=10)) {
++        int axis=index==0 ? PAD_AXIS_LEFT_Y_POS : index==10 ? PAD_AXIS_RIGHT_Y_POS :
++            index<=7 ? PAD_AXIS_TRIGGER_R : PAD_AXIS_TRIGGER_L;
++        auto *keys=PADGetKeyAxisBindings(port,&count);
++        for (u32 i=0;keys && i<count;++i) if(keys[i].padAxis==axis) code=keys[i].scancode;
++    } else {
++        static constexpr int face[]={PAD_BUTTON_A,PAD_BUTTON_B,PAD_BUTTON_X,PAD_BUTTON_Y};
++        auto *keys=PADGetKeyButtonBindings(port,&count);
++        int target=index==11 ? PAD_TRIGGER_Z : face[index-2];
++        for (u32 i=0;keys && i<count;++i) if(keys[i].padButton==target) code=keys[i].scancode;
++    }
++    switch(code) {
++        case SDL_SCANCODE_SPACE:return "SP";
++        case SDL_SCANCODE_RETURN:return "EN";
++        case SDL_SCANCODE_LSHIFT:case SDL_SCANCODE_RSHIFT:return "SH";
++        case SDL_SCANCODE_LCTRL:case SDL_SCANCODE_RCTRL:return "CT";
++        case SDL_SCANCODE_UP:return "UP";
++        case SDL_SCANCODE_DOWN:return "DN";
++        case SDL_SCANCODE_LEFT:return "LT";
++        case SDL_SCANCODE_RIGHT:return "RT";
++        default:break;
++    }
++    if(code<=0 || code>=SDL_SCANCODE_COUNT)return nullptr;
++    auto *name=SDL_GetKeyName(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(code),SDL_KMOD_NONE,false));
++    return name && name[0] && !name[1] && ((name[0]>='A' && name[0]<='Z') || (name[0]>='0' && name[0]<='9')) ? name : nullptr;
+ }
+ struct Prompt {
+     ANIMBMP bmp{};
+     alignas(32) unsigned char pixels[32*24*2]{};
+-    void draw(int index, bool ps, const char *text) {
++    void draw(int index, bool ps, const char *text, bool key=false) {
+         const int width=index==11?30:24;
+         const int tiles=(width+3)/4;
+-        const bool face=index>=2 && index<=5;
++        const bool face=key ? !text[1] : index>=2 && index<=5;
+         static const unsigned xbox[]={0x70ed89,0xff6961,0x68bbff,0xffda49};
+         static const unsigned sony[]={0x83caff,0xff777b,0xff98d6,0x52f4bf};
+-        const unsigned color=face?(ps?sony:xbox)[index-2]:0xffffff;
++        const unsigned color=key?0xffffff:face?(ps?sony:xbox)[index-2]:0xffffff;
+         bmp.dataFmt=ANIM_BMP_RGB5A3;
+         bmp.pixSize=16;
+         bmp.sizeX=width;
+@@ -104,13 +161,23 @@
+     }
+ };
+ }
+-extern "C" ANIMBMP *PartyButtonGlyph(int index) {
++extern "C" ANIMBMP *PartyButtonGlyph(int index, int mask) {
+     static const char *xbox[]={"LS",nullptr,"A","B","X","Y","RT","RT","LT","LT","RS","RB"};
+     static const char *sony[]={"LS",nullptr,"X","O","S","T","R2","R2","L2","L2","RS","R1"};
+     if(index<0 || index>=12 || !xbox[index])return nullptr;
+-    int mode=localLayout();
++    const char *local=std::getenv("PB_LOCAL_PADS");
++    const int port=promptPort(mask, OnlineEnabled() ? (local ? local : "") : nullptr);
++    int mode=localLayout(port);
++    if(mode==4) {
++        const char *key=keyboardLabel(port,index);
++        if (!key) return nullptr;
++        static std::map<std::pair<int,std::string>,Prompt> keys;
++        auto &item=keys[{index,key}];
++        if(!item.bmp.data)item.draw(index,false,key,true);
++        return &item.bmp;
++    }
+     if(mode==1)return nullptr;
+-    index=mappedGlyph(index);
++    index=mappedGlyph(index,port);
+     if(index<0)return nullptr;
+     static Prompt cache[2][12];
+     auto &item=cache[mode-2][index];
+--- a/extern/aurora/lib/dolphin/pad/pad.cpp
++++ b/extern/aurora/lib/dolphin/pad/pad.cpp
+@@ -499,6 +499,22 @@
+   controller->m_buttonMapping = aurora::pad::detail::default_buttons(*controller);
+ }
+
++// Separate identical models. Never write a serial number into a file name.
++static std::string profileName(const aurora::gamepad::GameController& pad, int port) {
++  const char* serial = SDL_GetGamepadSerial(pad.m_controller);
++  uint64_t id = 14695981039346656037ull;
++  bool identified = false;
++  for (; serial && *serial; ++serial) {
++    auto c = static_cast<unsigned char>(*serial);
++    if (c == ':' || c == '-') continue;
++    if (c >= 'A' && c <= 'Z') c += 'a'-'A';
++    if (c != '0') identified = true;
++    id = (id ^ c) * 1099511628211ull;
++  }
++  return fmt::format("pad_{:04X}_{:04X}_{}.controller",pad.m_vid,pad.m_pid,
++                     identified ? fmt::format("id{:016x}",id) : fmt::format("port{}",port+1));
++}
++
+ void __PADLoadMapping(aurora::gamepad::GameController* controller) /*  NOLINT(*-reserved-identifier) */ {
+   int32_t playerIndex = SDL_GetGamepadPlayerIndex(controller->m_controller);
+   if (playerIndex < 0 || aurora::g_config.userPath == nullptr) {
+@@ -515,7 +531,9 @@
+   const auto path =
+       aurora::io::fs_path_from_string(aurora::g_config.userPath) /
+       fmt::format("{}_{:04X}_{:04X}.controller", PADGetName(playerIndex), controller->m_vid, controller->m_pid);
+-  auto file = aurora::io::open_file(path, "rb");
++  auto profile = aurora::io::fs_path_from_string(aurora::g_config.userPath) / profileName(*controller,playerIndex);
++  auto file = aurora::io::open_file(profile, "rb");
++  if (!file) file = aurora::io::open_file(path, "rb");
+   if (!file) {
+     return;
+   }
+@@ -1172,10 +1190,10 @@
+   const auto basePath = aurora::io::fs_path_from_string(aurora::g_config.userPath);
+
+   for (auto& controller : aurora::gamepad::g_GameControllers | std::views::values) {
++    int port = SDL_GetGamepadPlayerIndex(controller.m_controller);
++    if (port < 0 || port >= PAD_MAX_CONTROLLERS) continue;
+     EnsureMappingLoaded(&controller);
+-    const auto filePath =
+-        basePath / fmt::format("{}_{:04X}_{:04X}.controller", aurora::gamepad::controller_name(controller.m_index),
+-                               controller.m_vid, controller.m_pid);
++    const auto filePath = basePath / profileName(controller,port);
+     const auto filePathStr = aurora::io::fs_path_to_string(filePath);
+
+     auto file = aurora::io::open_atomic_file(filePath, aurora::io::AtomicFileMode::Preserve);
+--- a/include/port/settings.h
++++ b/include/port/settings.h
+@@ -66,6 +66,9 @@
+     struct {
+         // Audio
+         ConfigVar<int> masterVolume;
++        ConfigVar<std::string> outputDevice;
++        ConfigVar<int> queueMs;
++        ConfigVar<bool> muteBackground;
+         ConfigVar<int> mainMusicVolume;
+         ConfigVar<int> subMusicVolume;
+         ConfigVar<int> soundEffectsVolume;
+@@ -96,6 +99,7 @@
+
+         // Input
+         ConfigVar<int> promptLayout;
++        ConfigVar<int> portLayout[4];
+         ConfigVar<bool> allowBackgroundInput;
+
+         // Cheats
+--- a/src/port/settings.cpp
++++ b/src/port/settings.cpp
+@@ -17,6 +17,9 @@
+
+     .audio = {
+         .masterVolume {"audio.masterVolume", 80},
++        .outputDevice {"audio.outputDevice", ""},
++        .queueMs {"audio.queueMs", 40},
++        .muteBackground {"audio.muteBackground", false},
+         .mainMusicVolume {"audio.mainMusicVolume", 100},
+         .subMusicVolume {"audio.subMusicVolume", 100},
+         .soundEffectsVolume {"audio.soundEffectsVolume", 100},
+@@ -45,6 +48,8 @@
+
+         // Input
+         .promptLayout {"game.promptLayout", 0},
++        .portLayout {{"input.port1.layout",-1},{"input.port2.layout",-1},
++                     {"input.port3.layout",-1},{"input.port4.layout",-1}},
+         .allowBackgroundInput {"game.allowBackgroundInput", true},
+
+         // Cheats
+@@ -86,6 +91,7 @@
+     Register(g_userSettings.video.enableFullscreen);
+     Register(g_userSettings.video.windowPreset);
+     Register(g_userSettings.game.promptLayout);
++    for(auto &layout : g_userSettings.game.portLayout) Register(layout);
+     Register(g_userSettings.video.msaa4x);
+     Register(g_userSettings.video.enableVsync);
+     Register(g_userSettings.video.lockAspectRatio);
+@@ -95,6 +101,9 @@
+
+     // Audio
+     Register(g_userSettings.audio.masterVolume);
++    Register(g_userSettings.audio.outputDevice);
++    Register(g_userSettings.audio.queueMs);
++    Register(g_userSettings.audio.muteBackground);
+     Register(g_userSettings.audio.mainMusicVolume);
+     Register(g_userSettings.audio.subMusicVolume);
+     Register(g_userSettings.audio.soundEffectsVolume);
+--- a/extern/musyx/src/musyx/runtime/synth.c
++++ b/extern/musyx/src/musyx/runtime/synth.c
+@@ -917,6 +917,10 @@
+
+   f = synthMasterFader[sv->vGroup].pauseVol * synthMasterFader[sv->vGroup].volume *
+       synthMasterFader[sv->fxFlag ? 22 : 21].volume;
++#if MUSY_TARGET == MUSY_TARGET_PC
++  extern float partyboard_voice_gain(int fx);
++  f *= partyboard_voice_gain(sv->fxFlag != 0);
++#endif
+
+ #if MUSY_VERSION < MUSY_VERSION_CHECK(1, 5, 2)
+   // Before 1.5 Patch 2 the voice volume was folded into vol, so the pre-aux sends ignored it
+--- a/src/msm/msmstream.c
++++ b/src/msm/msmstream.c
+@@ -201,6 +201,18 @@
+     return status;
+ }
+
++static int localStreamVolume(MSM_STREAM_SLOT *slot, int vol) {
++#ifdef TARGET_PC
++    extern int partyboard_stream_percent(int id);
++    int id = slot->streamId;
++    if (id == -1 && slot->slotR >= 0 && slot->slotR < StreamInfo.header.chanMax)
++        id = StreamInfo.slot[slot->slotR].streamId;
++    return (vol * partyboard_stream_percent(id) + 50) / 100;
++#else
++    return vol;
++#endif
++}
++
+ static void msmStreamUpdateBaseParam(MSM_STREAM_SLOT* slot) {
+     s32 pan;
+     s32 vol;
+@@ -217,7 +229,13 @@
+         pan = 64;
+     }
+     vol = slot->volBase * slot->vol * slot->volFade * slot->pauseVol / (127*127*127);
+-    sndStreamMixParameterEx(slot->stid, vol * StreamInfo.masterVol / 127, pan, slot->span, slot->auxA, slot->auxB);
++    sndStreamMixParameterEx(slot->stid, localStreamVolume(slot, vol * StreamInfo.masterVol / 127), pan, slot->span, slot->auxA, slot->auxB);
++}
++
++void partyboard_refresh_streams(void) {
++    if (!StreamInfo.slot) return;
++    for (int i=0; i<StreamInfo.header.chanMax; ++i)
++        if (StreamInfo.slot[i].status) msmStreamUpdateBaseParam(&StreamInfo.slot[i]);
+ }
+
+ void msmStreamSetMasterVolume(s32 vol) {
+@@ -641,7 +659,7 @@
+         pan = 64;
+     }
+     vol = slot->volBase * slot->vol * slot->volFade * slot->pauseVol / (127*127*127);
+-    sndStreamMixParameterEx(slot->stid, vol * StreamInfo.masterVol / 127, pan, slot->span, slot->auxA, slot->auxB);
++    sndStreamMixParameterEx(slot->stid, localStreamVolume(slot, vol * StreamInfo.masterVol / 127), pan, slot->span, slot->auxA, slot->auxB);
+ }
+
+ static s32 msmStreamPackStartStereo(s32 streamId, MSM_STREAMPARAM *param, s32 sampleOfs) {
+--- a/extern/musyx/src/musyx/runtime/hw_pc_sdl.c
++++ b/extern/musyx/src/musyx/runtime/hw_pc_sdl.c
+@@ -8,6 +8,19 @@
+ static SDL_Thread *thread;
+ static SDL_AtomicInt running;
+ static SDL_AtomicInt paused;
++static SDL_AtomicInt cycles;
++static SDL_AudioDeviceID preferredOutput = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
++
++void pbQueueMs(int ms) { SDL_SetAtomicInt(&cycles, SDL_clamp(ms, 15, 100)/5); }
++void pbOutputDevice(SDL_AudioDeviceID id) { preferredOutput = id; }
++bool pbAudioRunning(void) { return SDL_GetAtomicInt(&running) != 0; }
++
++static SDL_AudioStream *openOutput(const SDL_AudioSpec *spec) {
++  SDL_AudioStream *result = SDL_OpenAudioDeviceStream(preferredOutput, spec, NULL, NULL);
++  if (!result && preferredOutput != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
++    result = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, spec, NULL, NULL);
++  return result;
++}
+
+ static int audioThread(void *unused) {
+   (void)unused;
+@@ -17,11 +30,11 @@
+   int bytes = (int)(frames * info.channels * sizeof(s16));
+   SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+   while (SDL_GetAtomicInt(&running)) {
+-    /* At most 40 ms queued, in the stream's input format. */
++    /* Five milliseconds per cycle in the stream input format. */
+     int queued = SDL_GetAudioStreamQueued(stream);
+     if (queued < 0)
+       break;
+-    if (SDL_GetAtomicInt(&paused) || queued >= bytes * 8) {
++    if (SDL_GetAtomicInt(&paused) || queued >= bytes * SDL_GetAtomicInt(&cycles)) {
+       SDL_Delay(1);
+       continue;
+     }
+@@ -47,7 +60,7 @@
+     return false;
+   if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+     return false;
+-  stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL, NULL, NULL);
++  stream = openOutput(NULL);
+   if (!stream) {
+     SDL_QuitSubSystem(SDL_INIT_AUDIO);
+     return false;
+@@ -80,7 +93,7 @@
+   if (!stream) {
+     if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+       return false;
+-    stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &input, NULL, NULL);
++    stream = openOutput(&input);
+     if (!stream) {
+       SDL_QuitSubSystem(SDL_INIT_AUDIO);
+       return false;
+--- a/src/port/audio.cpp
++++ b/src/port/audio.cpp
+@@ -1,6 +1,15 @@
+ #include "port/audio.h"
+
+ #include <SDL3/SDL_error.h>
++#include <SDL3/SDL_audio.h>
++#include <SDL3/SDL_init.h>
++#include <SDL3/SDL_timer.h>
++#include <SDL3/SDL_video.h>
++#include <aurora/aurora.h>
++extern "C" void pbQueueMs(int);
++extern "C" void pbOutputDevice(SDL_AudioDeviceID);
++extern "C" bool pbAudioRunning();
++extern "C" void partyboard_refresh_streams(void);
+ #include <aurora/lib/logging.hpp>
+ #include <dolphin/ai.h>
+ #include <musyx/musyx.h>
+@@ -24,7 +33,24 @@
+
+ AIDCallback sDmaCallback = nullptr;
+ PartyboardAudioOutput sCurrentOutput{};
+-s32 sMasterVolume = 100;
++std::atomic<int> sMasterVolume{100}, music{100}, effects{100}, streams{100}, fanfares{100};
++std::atomic<bool> muted{false};
++bool audioReady=false, subsystem=false;
++SDL_AudioDeviceID selected=SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
++
++SDL_AudioDeviceID chooseOutput() {
++    const auto &wanted = partyboard::getSettings().audio.outputDevice.getValue();
++    if (wanted.empty()) return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
++    int count=0;
++    auto *ids=SDL_GetAudioPlaybackDevices(&count);
++    SDL_AudioDeviceID id=SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
++    for (int i=0;ids && i<count;++i) {
++        const char *name=SDL_GetAudioDeviceName(ids[i]);
++        if (name && wanted==name) { id=ids[i]; break; }
++    }
++    SDL_free(ids);
++    return id;
++}
+
+ bool sDeviceOpened = false;
+ bool sDeviceStarted = false;
+@@ -54,8 +80,9 @@
+     }
+     sCurrentOutput = {};
+
+-    if (sMasterVolume < 100) {
+-        const s32 gain = sMasterVolume * 32768 / 100;
++    const int volume = muted.load() ? 0 : sMasterVolume.load();
++    if (volume < 100) {
++        const s32 gain = volume * 32768 / 100;
+         for (size_t i = 0; i < frames * channels; ++i) {
+             output[i] = static_cast<s16>((output[i] * gain) >> 15);
+         }
+@@ -127,8 +154,35 @@
+     return TRUE;
+ }
+
++float partyboard_voice_gain(int fx) {
++    return (fx ? effects.load() : music.load()) / 100.f;
++}
++
++int partyboard_stream_percent(int id) {
++    // Result streams identified in m402, m404 and m407.
++    return (id==1 || id==4) ? fanfares.load() : streams.load();
++}
++
++void pbApplyMix(void) {
++    auto &a=partyboard::getSettings().audio;
++    auto percent=[](auto &v) { return std::clamp(v.getValue(),0,100); };
++    sMasterVolume=percent(a.masterVolume);
++    music=percent(a.mainMusicVolume);
++    effects=percent(a.soundEffectsVolume);
++    streams=percent(a.subMusicVolume);
++    fanfares=percent(a.fanfareVolume);
++    pbQueueMs(a.queueMs.getValue());
++    if (audioReady) {
++        std::lock_guard lock(sAudioMutex);
++        partyboard_refresh_streams();
++    }
++}
++
+ void partyboard_audio_pre_init(void) {
+-    sMasterVolume = std::clamp(partyboard::getSettings().audio.masterVolume.getValue(), 0, 100);
++    subsystem = SDL_InitSubSystem(SDL_INIT_AUDIO);
++    selected=chooseOutput();
++    pbOutputDevice(selected);
++    pbApplyMix();
+     sndPCSetSynchronization(partyboard_audio_lock, partyboard_audio_unlock);
+
+     SND_PC_CONFIG obtained{};
+@@ -141,6 +195,7 @@
+ }
+
+ void partyboard_audio_start(void) {
++    audioReady=true;
+     sndPCSetOutputCallback(output_callback);
+
+     {
+@@ -160,7 +215,34 @@
+     sSilentThread = std::thread(silent_render_loop);
+ }
+
++void pbAudioTick(bool force) {
++    if (!audioReady) return;
++    auto &a=partyboard::getSettings().audio;
++    muted = a.muteBackground.getValue() && SDL_GetKeyboardFocus()!=aurora_get_window();
++    static Uint64 retry=0;
++    const auto now=SDL_GetTicks();
++    if (!force && now<retry) return;
++    retry=now+2000;
++    if (!subsystem) subsystem=SDL_InitSubSystem(SDL_INIT_AUDIO);
++    auto next=chooseOutput();
++    if (next==selected && sDeviceStarted && pbAudioRunning() && !force) return;
++    // Keep the mixer and simulation alive when unplugging the only device.
++    if (sDeviceOpened) sndPCStopAudio();
++    if (sSilentThread.joinable()) {
++        sSilentRunning.store(false);
++        sSilentThread.join();
++    }
++    selected=next;
++    pbOutputDevice(selected);
++    sDeviceStarted=sDeviceOpened=sndPCStartAudio();
++    if (!sDeviceStarted) {
++        sSilentRunning.store(true);
++        sSilentThread=std::thread(silent_render_loop);
++    }
++}
++
+ void partyboard_audio_shutdown(void) {
++    audioReady=false;
+     // stop rendering first
+     if (sDeviceOpened) {
+         sndPCStopAudio();
+@@ -170,6 +252,7 @@
+         sSilentRunning.store(false);
+         sSilentThread.join();
+     }
++    if (subsystem) { SDL_QuitSubSystem(SDL_INIT_AUDIO); subsystem=false; }
+     if (sReadThread.joinable()) {
+         {
+             std::lock_guard lock(sReadMutex);
+--- a/src/port/ui/overlay.cpp
++++ b/src/port/ui/overlay.cpp
+@@ -1,6 +1,7 @@
+ // Credits: TwilitRealm
+
+ #include "overlay.hpp"
++extern "C" void pbAudioTick(bool);
+
+ #include "aurora/lib/logging.hpp"
+ #include "port/achievements.h"
+@@ -361,6 +362,7 @@
+
+ void Overlay::update()
+ {
++    pbAudioTick(false);
+     Document::update();
+     if (mDocument == nullptr) {
+         return;
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -2,6 +2,9 @@
+ #include "../display.hpp"
+
+ #include "settings.hpp"
++#include <SDL3/SDL_audio.h>
++extern "C" void pbApplyMix(void);
++extern "C" void pbAudioTick(bool);
+ #include "../party_modes.hpp"
+
+ #include "aurora/gfx.h"
+@@ -574,16 +577,16 @@
+         };
+
+         leftPane.add_section("Controller");
+-        static const char *layouts[] = {"Auto", "GameCube", "Xbox", "PlayStation"};
++        static const char *layouts[] = {"Auto", "GameCube", "Xbox", "PlayStation", "Keyboard"};
+         leftPane.register_control(leftPane.add_select_button({
+             .key = "Controller Layout",
+             .getValue = [] {
+                 int n = getSettings().game.promptLayout.getValue();
+-                return Rml::String(layouts[n >= 0 && n < 4 ? n : 0]);
++                return Rml::String(layouts[n >= 0 && n < 5 ? n : 0]);
+             },
+             .isModified = [] { return getSettings().game.promptLayout.getValue() != 0; },
+         }), rightPane, [](Pane &pane) {
+-            for (int n = 0; n < 4; ++n) {
++            for (int n = 0; n < 5; ++n) {
+                 pane.add_button({
+                     .text = layouts[n],
+                     .isSelected = [n] { return getSettings().game.promptLayout.getValue() == n; },
+@@ -592,7 +595,7 @@
+                     config::Save();
+                 });
+             }
+-            pane.add_text("Changes button prompts only. Auto uses the first local gamepad. Custom bindings stay unchanged.");
++            pane.add_text("Auto follows the local player. Shared instructions use GameCube icons. Keyboard uses bound keys.");
+         });
+         leftPane.register_control(
+             leftPane.add_button("Configure Controller").on_pressed([this] { push(std::make_unique<ControllerConfigWindow>()); }), rightPane,
+@@ -612,56 +615,59 @@
+             [] { return getSettings().game.speedrunMode; });
+     });
+
+-    // add_tab("Audio", [this](Rml::Element *content) {
+-    //     auto &leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+-    //     auto &rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+-    //
+-    //     // TODO: Individual sliders for Main Music, Sub Music, Sound Effects, and Fanfare.
+-    //     // leftPane.add_section("Volume");
+-    //     // leftPane.register_control(
+-    //     //     leftPane.add_child<NumberButton>(NumberButton::Props {
+-    //     //         .key = "Master Volume",
+-    //     //         .getValue = [] { return getSettings().audio.masterVolume.getValue(); },
+-    //     //         .setValue =
+-    //     //             [](int value) {
+-    //     //                 getSettings().audio.masterVolume.setValue(value);
+-    //     //                 config::Save();
+-    //     //                 // audio::SetMasterVolume(value / 100.f); // TODO PC
+-    //     //             },
+-    //     //         .isModified = [] { return getSettings().audio.masterVolume.getValue() != getSettings().audio.masterVolume.getDefaultValue(); },
+-    //     //         .max = 100,
+-    //     //         .suffix = "%",
+-    //     //     }),
+-    //     //     rightPane, [](Pane &pane) {
+-    //     //         pane.clear();
+-    //     //         pane.add_text("Adjusts the volume of all sounds in the game.");
+-    //     //     });
+-    //
+-    //     leftPane.add_section("Effects");
+-    //     // config_bool_select(leftPane, rightPane, getSettings().audio.enableReverb,
+-    //     //     {
+-    //     //         .key = "Enable Reverb",
+-    //     //         .helpText = "Enables the reverb effect in game audio.",
+-    //     //         .onChange = [](bool value) {
+-    //     //             // audio::SetEnableReverb(value); // TODO PC
+-    //     //         },
+-    //     //     });
+-    //     // config_bool_select(leftPane, rightPane, getSettings().audio.enableHrtf,
+-    //     //     {
+-    //     //         .key = "Enable Spatial Sound",
+-    //     //         .helpText = "Emulate surround sound via HRTF. Recommended only for use with headphones!",
+-    //     //         .onChange = [](bool value) {
+-    //     //             // audio::EnableHrtf = value; // TODO PC
+-    //     //         },
+-    //     //     });
+-    //     // config_bool_select(leftPane, rightPane, getSettings().audio.menuSounds,
+-    //     //     {
+-    //     //         .key = "Party Board Menu Sounds",
+-    //     //         .helpText = "Play sound effects when navigating the Party Board menu.",
+-    //     //     });
+-    //
+-    //     leftPane.add_section("Tweaks");
+-    // });
++    add_tab("Audio", [this](Rml::Element *content) {
++        auto &leftPane = add_child<Pane>(content, Pane::Type::Controlled);
++        auto &rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
++        auto &a = getSettings().audio;
++        auto number = [&](const char *name, ConfigVar<int> &v, const char *hint, bool buffer=false) {
++            leftPane.register_control(leftPane.add_child<NumberButton>(NumberButton::Props{
++                .key = name,
++                .getValue = [&v] { return v.getValue(); },
++                .setValue = [&v](int value) { v.setValue(value); pbApplyMix(); config::Save(); },
++                .isModified = [&v] { return v.getValue()!=v.getDefaultValue(); },
++                .min = buffer ? 15 : 0, .max = 100, .step = 5, .suffix = buffer ? " ms" : "%",
++            }),rightPane,[hint](Pane &pane){pane.clear();pane.add_text(hint);});
++        };
++        leftPane.add_section("Mix");
++        number("Master",a.masterVolume,"All game audio.");
++        number("Music",a.mainMusicVolume,"Sequenced music.");
++        number("Streams",a.subMusicVolume,"Streamed audio except result cues.");
++        number("Effects and voices",a.soundEffectsVolume,"Effects and voices share a mix.");
++        number("Result fanfares",a.fanfareVolume,"Victory and draw streams (1 and 4).");
++        leftPane.add_section("Playback");
++        leftPane.register_control(leftPane.add_select_button({
++            .key="Output device",
++            .getValue=[] {
++                auto name=getSettings().audio.outputDevice.getValue();
++                return Rml::String(name.empty() ? "System default" : name);
++            },
++            .isModified=[] { return !getSettings().audio.outputDevice.getValue().empty(); },
++        }),rightPane,[](Pane &pane) {
++            pane.clear();
++            auto add=[&](std::string name) {
++                pane.add_button({
++                    .text = name.empty() ? "System default" : name,
++                    .isSelected = [name] {return getSettings().audio.outputDevice.getValue()==name;},
++                }).on_pressed([name] {
++                    getSettings().audio.outputDevice.setValue(name);
++                    config::Save();
++                    pbAudioTick(true);
++                });
++            };
++            add("");
++            int count=0;
++            auto *ids=SDL_GetAudioPlaybackDevices(&count);
++            for (int i=0; ids && i<count; ++i) {
++                if (auto *name=SDL_GetAudioDeviceName(ids[i])) add(name);
++            }
++            SDL_free(ids);
++            pane.add_text("If unavailable, playback follows the system default until reconnection.");
++        });
++        number("Audio buffer",a.queueMs,"Target queue. Increase if audio breaks up. Default 40 ms.",true);
++        config_bool_select(leftPane,rightPane,a.muteBackground,{
++            .key="Mute in background", .helpText="Silence the game when its window loses focus.",
++        });
++    });
+
+     add_tab("Gameplay", [this](Rml::Element *content) {
+         auto &leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+--- a/src/port/ui/controller_config.cpp
++++ b/src/port/ui/controller_config.cpp
+@@ -1,6 +1,8 @@
+ // Credits: TwilitRealm
+
+ #include "controller_config.hpp"
++#include <port/config.hpp>
++#include <port/settings.h>
+
+ #include "bool_button.hpp"
+ #include "button.hpp"
+@@ -384,6 +386,27 @@
+     addPageButton(Page::Rumble, "Rumble", [] { return Rml::String(">"); }, [port] { return !PADSupportsRumbleIntensity(static_cast<u32>(port)); });
+
+     leftPane.add_section("Options");
++    static constexpr const char *names[]={"Global", "Auto", "GameCube", "Xbox", "PlayStation", "Keyboard"};
++    leftPane.register_control(leftPane.add_select_button({
++        .key="Button icons",
++        .getValue=[port] {
++            int v=getSettings().game.portLayout[port].getValue();
++            return Rml::String(names[v>=-1 && v<=4 ? v+1 : 0]);
++        },
++        .isModified=[port] { return getSettings().game.portLayout[port].getValue()!=-1; },
++    }), rightPane, [port](Pane &pane) {
++        pane.clear();
++        for(int i=-1;i<=4;++i) {
++            pane.add_button({
++                .text=names[i+1],
++                .isSelected=[port,i] {return getSettings().game.portLayout[port].getValue()==i;},
++            }).on_pressed([port,i] {
++                getSettings().game.portLayout[port].setValue(i);
++                config::Save();
++            });
++        }
++        pane.add_text("This port only. Global uses the Controller Layout setting.");
++    });
+     leftPane.register_control(leftPane.add_child<BoolButton>(BoolButton::Props {
+                                   .key = "Enable Dead Zones",
+                                   .getValue =

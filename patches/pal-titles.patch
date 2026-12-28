@@ -1,0 +1,53 @@
+--- a/files.cmake
++++ b/files.cmake
+@@ -166,4 +166,5 @@
+
+         src/REL/instDll/font.c
++        src/REL/instDll/font_pal.c
+         src/REL/instDll/main.c
+
+--- a/src/REL/instDll/font.c
++++ b/src/REL/instDll/font.c
+@@ -3,4 +3,9 @@
+
+ #include "REL/instDll.h"
++
++#if defined(TARGET_PC) && VERSION_NTSC
++#include "port/port_version.h"
++s32 FontCreatePal(SeqWork *work, char *mess, s16 jp_flag);
++#endif
+
+ #define FONT_CHAR_MAX 100
+@@ -358,5 +363,5 @@
+ s32 FontCreate(SeqWork *work, char *mess, s16 jp_flag)
+ {
+-    char *str;
++    const unsigned char *str;
+     s16 len;
+     s16 *posY;
+@@ -371,4 +376,9 @@
+     s32 file;
+
++#if defined(TARGET_PC) && VERSION_NTSC
++    if (partyboard_version_is_pal()) {
++        return FontCreatePal(work, mess, jp_flag);
++    }
++#endif
+     fileTbl = FontCharFile;
+     for (grpNo = 0; grpNo < 0x10; grpNo++) {
+@@ -384,5 +394,5 @@
+     posY = HuMemDirectMalloc(HEAP_SYSTEM, FONT_CHAR_MAX * sizeof(*posY));
+
+-    for (str = mess, len = 0, charNum = 0; str[0] != 0; str++) {
++    for (str = (const unsigned char *)mess, len = 0, charNum = 0; str[0] != 0 && charNum < FONT_CHAR_MAX; str++) {
+         if (str[0] == 0x20 || str[0] == 0x10) {
+             len += 0xE;
+--- /dev/null
++++ b/src/REL/instDll/font_pal.c
+@@ -0,0 +1,6 @@
++// Compile the original PAL glyph table and spacing alongside the US version.
++// The PC executable determines the disc region at runtime.
++#undef VERSION
++#define VERSION VERSION_NO_PAL0
++#define FontCreate FontCreatePal
++#include "font.c"

@@ -1,0 +1,232 @@
+--- /dev/null
++++ b/include/game/board/randomizer.h
+@@ -0,0 +1,69 @@
++#ifndef MP4_RANDOMIZER_H
++#define MP4_RANDOMIZER_H
++#include <stdlib.h>
++#include <string.h>
++enum MixFeature { MIX_PRICE=1, MIX_STOCK=2, MIX_STAR=4, MIX_BLUE=8, MIX_EVENT=16, MIX_CATEGORY=32 };
++// Each domain derives its own sequence. No hidden cursor to save or replay.
++static inline unsigned MixDraw(unsigned key,unsigned domain,unsigned slot,unsigned count) {
++    unsigned x=key ^ (domain*0x9e3779b9u) ^ (slot*0x85ebca6bu);
++    x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16;
++    return (unsigned)(((unsigned long long)x*count)>>32);
++}
++static inline void MixShuffle(unsigned key,unsigned domain,int *items,int n) {
++    for(int i=n-1;i>0;i--){
++        unsigned j=MixDraw(key,domain,i,i+1);
++        int temp=items[i];items[i]=items[j];items[j]=temp;
++    }
++}
++static inline void MixStock(unsigned key,int *stock) {
++    int ids[]={0,1,2,3,4,5,6,7,8,9,11,12,13};
++    MixShuffle(key,MIX_STOCK,ids,13);
++    for(int i=0;i<5;i++)stock[i]=ids[i];
++    for(int i=0;i<5;i++)if(stock[i]<2)return;
++    stock[0]=MixDraw(key,MIX_STOCK,0,2);
++}
++static inline void MixPrices(unsigned key,const int *stock,signed char *prices) {
++    for(int i=0;i<5;i++)prices[stock[i]]=5+5*MixDraw(key,MIX_PRICE,stock[i],6);
++    prices[stock[MixDraw(key,MIX_PRICE,32,5)]]=5;
++}
++static inline int MixCategory(unsigned key,int team,int partner,int *colors){
++    int order[]={0,1,2,3};
++    int type=team?2*MixDraw(key,MIX_CATEGORY,0,2):MixDraw(key,MIX_CATEGORY,0,3);
++    MixShuffle(key,MIX_CATEGORY,order,4);
++    for(int i=0;i<4;i++)colors[order[i]]=i<type?2:1;
++    if(team && type==2)for(int i=0;i<4;i++)colors[i]=(i==0 || i==partner)?2:1;
++    return type;
++}
++static inline unsigned MixConfig(const char *mode) {
++    if(!mode || mode[0]!='R' || strlen(mode)!=7 || strspn(mode+1,"0123456789ABCDEF")!=6)return 0;
++    unsigned config=(unsigned)strtoul(mode+1,NULL,16);
++    return config<=0x3fffffu?config:0;
++}
++#ifndef MIX_TEST
++#include "game/flag.h"
++#include "game/gamework_data.h"
++#ifdef _WIN32
++__declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *, char *, unsigned long);
++#endif
++static inline unsigned MixSettings(void) {
++    static unsigned settings;
++    static int loaded;
++    if(!loaded){
++#ifdef _WIN32
++        char id[8];
++        if(GetEnvironmentVariableA("PB_MODE",id,sizeof(id))==7)settings=MixConfig(id);
++#else
++        settings=MixConfig(getenv("PB_MODE"));
++#endif
++        loaded=1;
++    }
++    return settings;
++}
++static inline int MixEnabled(unsigned flag){
++    return ((MixSettings()>>16)&flag) && GWPartyGet() && GWSystem.board<6 && !_CheckFlag(FLAG_ID_MAKE(1,11));
++}
++static inline unsigned MixKey(void){
++    return (MixSettings()&65535u)<<16 | (unsigned)GWSystem.board<<8 | GWSystem.turn;
++}
++#endif
++#endif
+--- a/src/game/board/shop.c
++++ b/src/game/board/shop.c
+@@ -1,2 +1,3 @@
++#include <stdio.h>
+ #include "types.h"
+ #include "game/board/shop.h"
+@@ -17,4 +18,5 @@
+ #include "game/gamework.h"
+ #include "game/gamework_data.h"
++#include "game/board/randomizer.h"
+ #include "game/object.h"
+ #include "game/objsub.h"
+@@ -118,5 +120,6 @@
+     MAKE_MESSID(0x0F, 0x10), MAKE_MESSID(0x0F, 0x13), MAKE_MESSID(0x0F, 0x04), MAKE_MESSID(0x0F, 0x24), MAKE_MESSID(0x0F, 0x24) };
+
+-static s8 itemPriceTbl[] = { 5, 5, 15, 15, 10, 10, 15, 15, 15, 15, 0, 25, 30, 30, 0, 0 };
++static const s8 normalPrices[] = { 5, 5, 15, 15, 10, 10, 15, 15, 15, 15, 0, 25, 30, 30, 0, 0 };
++static s8 itemPriceTbl[16];
+
+ static s32 shopMotTbl[9][3] = { { DATA_MAKE_NUM(DATADIR_BGUEST, 0x01), DATA_MAKE_NUM(DATADIR_BGUEST, 0x03), DATA_MAKE_NUM(DATADIR_BGUEST, 0x04) },
+@@ -274,5 +277,8 @@
+     BoardStatusShowSetForce(shopPlayer);
+     BoardStatusShowSet(shopPlayer, 1);
+-    GetShopItems(shopPlayer);
++    memcpy(itemPriceTbl,normalPrices,sizeof normalPrices);
++    if(MixEnabled(MIX_STOCK)) MixStock(MixKey(),activeItemTbl);
++    else GetShopItems(shopPlayer);
++    if(MixEnabled(MIX_PRICE)) MixPrices(MixKey(),activeItemTbl,itemPriceTbl);
+     SortShopItems();
+     while (1) {
+@@ -298,5 +304,13 @@
+             var_r30 = MAKE_MESSID(15, activeItemTbl[i]);
+             var_r30 += 0x16;
+-            BoardWinInsertMesSet(var_r30, i);
++            if(MixEnabled(MIX_PRICE)){
++                // Original messages include fixed prices. Keep the text alive through BoardWinWait.
++                static const char *names[]={"Mini Mushroom","Mega Mushroom","Super Mini","Super Mega","Mini-Mega Hammer",
++                    "Warp Pipe","Swap Card","Sparky Sticker","Gaddlight","Chomp Call","Bowser Suit","Boo Crystal Ball","Magic Lamp","Item Bag"};
++                static char lines[5][40];
++                int id=activeItemTbl[i];
++                snprintf(lines[i],sizeof lines[i],"%s  %d coins",names[id],itemPriceTbl[id]);
++                BOARD_WIN_INSERT_MES_SET_PTR((uintptr_t)lines[i],i);
++            } else BoardWinInsertMesSet(var_r30,i);
+             var_r29 = itemPriceTbl[activeItemTbl[i]];
+             if (var_r29 > BoardPlayerCoinsGet(shopPlayer)) {
+--- a/src/game/board/basic_space.c
++++ b/src/game/board/basic_space.c
+@@ -10,4 +10,5 @@
+ #include "game/objsub.h"
+ #include "game/gamework_data.h"
++#include "game/board/randomizer.h"
+ #include "math.h"
+ #include "ext_math.h"
+@@ -109,5 +110,5 @@
+
+     // Set the value of the coins to receive, modifying as necessary
+-    coins = 3;
++    coins = MixEnabled(MIX_BLUE) ? 1+(int)MixDraw(MixKey(),MIX_BLUE,space,6) : 3;
+     if (GWSystem.last5_effect == 1) {
+         coins *= 2;
+--- a/src/game/board/mushroom.c
++++ b/src/game/board/mushroom.c
+@@ -2,4 +2,5 @@
+ #include "game/process.h"
+ #include "game/gamework_data.h"
++#include "game/board/randomizer.h"
+ #include "game/board/item.h"
+ #include "game/object.h"
+@@ -386,5 +387,5 @@
+         var_r28 = 1;
+     }
+-    itemResult = (s8) var_r28;
++    itemResult = MixEnabled(MIX_EVENT) ? (s8)MixDraw(MixKey(),MIX_EVENT,GWSystem.player_curr,2) : (s8)var_r28;
+     if (BoardRandFloat() < 0.5f) {
+         var_r27 = 0;
+--- a/src/game/board/battle.c
++++ b/src/game/board/battle.c
+@@ -1,2 +1,3 @@
++#include "game/board/randomizer.h"
+ #include "game/board/chaos.h"
+ #include "game/board/battle.h"
+@@ -258,7 +259,7 @@
+         }
+         TakeCoins();
+-        if (PartyRuleEnabled(RULE_Battle)) {
++        if (MixEnabled(MIX_EVENT) || PartyRuleEnabled(RULE_Battle)) {
+             SetBattleBombState(5);
+-            mgChoice = ChaosPick(2);
++            mgChoice = MixEnabled(MIX_EVENT) ? (int)MixDraw(MixKey(),MIX_EVENT,4+currPlayer,2) : ChaosPick(2);
+             HuPrcSleep(45);
+         } else {
+--- a/src/game/board/mg_setup.c
++++ b/src/game/board/mg_setup.c
+@@ -1,2 +1,3 @@
++#include "game/board/randomizer.h"
+ #include "types.h"
+ #include "game/board/mg_setup.h"
+@@ -715,5 +716,9 @@
+         }
+     }
+-    if ((s32) GWSystem.team != 0) {
++    if (MixEnabled(MIX_CATEGORY) && GWMGListGet()==0) {
++        int colors[4];
++        mgType=MixCategory(MixKey(),GWSystem.team,GWSystem.team?BoardPlayerSameTeamFind(0):0,colors);
++        for(int i=0;i<4;i++)GWPlayer[i].color=colors[i];
++    } else if ((s32) GWSystem.team != 0) {
+         mgType = GetMGTypeTeam();
+     } else {
+--- a/src/game/board/space.c
++++ b/src/game/board/space.c
+@@ -11,4 +11,5 @@
+ #include "game/flag.h"
+ #include "game/gamework_data.h"
++#include "game/board/randomizer.h"
+ #include "game/hu3d.h"
+ #include "game/objsub.h"
+@@ -355,6 +356,9 @@
+     s16 star_total;
+     s16 star_pos;
++    int order[]={0,1,2,3,4,5,6,7};
++    int mixed=MixEnabled(MIX_STAR),attempt=0;
+     star_total = GWSystem.star_total;
+     star_pos = GWSystem.star_pos;
++    if(mixed) MixShuffle(MixKey() ^ ((unsigned)star_total<<9),MIX_STAR,order,8);
+     if (GWBoardGet() == BOARD_ID_MAIN6) {
+         s16 i;
+@@ -377,5 +381,12 @@
+     }
+ begin:
+-    random_pos = BoardRandMod(8);
++    if(mixed==2 && attempt==8)return star_pos;
++    if(mixed && attempt==8){
++        // Only previously visited slots remain. Keep every board-specific exclusion.
++        GWSystem.star_flag=0;
++        attempt=0;
++        mixed=2;
++    }
++    random_pos = mixed ? order[attempt++] : BoardRandMod(8);
+     if (star_pos == random_pos || BoardStarSpaceTypeGet(random_pos) == 10) {
+         goto begin;
+--- a/src/port/party_modes.hpp
++++ b/src/port/party_modes.hpp
+@@ -13,4 +13,6 @@
+     std::string mode;
+     std::ifstream(PartyBoard_ConfigPath / "mode.txt") >> mode;
++    if (mode.size()==7 && mode[0]=='R' && mode[1]<='3' &&
++        mode.find_first_not_of("0123456789ABCDEF",1)==std::string::npos) return mode;
+     if (mode.size()==14 && mode[0]=='X' && mode[7]>='1' && mode[7]<='5' &&
+         mode.find_first_not_of("0123456789ABCDEF",1)==std::string::npos &&
+@@ -22,8 +24,8 @@
+ inline std::string &current() { static std::string mode = read(); return mode; }
+ inline const char *name() {
+-    return current()[0]=='X' ? "Chaos+" : current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
++    return current()[0]=='R' ? "Randomizer" : current()[0]=='X' ? "Chaos+" : current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
+ }
+ inline std::string mask() {
+-    return current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1,6);
++    return current()[0]=='R' ? "000000" : current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1,6);
+ }
+ inline bool enabled(int index) {

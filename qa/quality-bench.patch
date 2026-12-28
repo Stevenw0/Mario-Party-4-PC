@@ -1,0 +1,51 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -28,6 +28,8 @@
+ #include <aurora/aurora.h>
+ #include <aurora/event.h>
+ #include <stdlib.h>
++#include <stdio.h>
++#include <SDL3/SDL_timer.h>
+
+ const char *__asan_default_options()
+ {
+@@ -377,7 +379,27 @@
+ #ifdef TARGET_PC
+         ui_update();
+         aurora_end_frame();
+-        if (online || !disableFrameLimiter) {
++        if (!online && getenv("PB_BENCH") && getenv("PB_ARCADE")) {
++            static unsigned long long samples[961];
++            static int count;
++            if (PBDiagnosticScene == atoi(getenv("PB_BENCH"))) {
++                samples[count++] = SDL_GetTicksNS();
++                if (count == 961) {
++                    AuroraWindowSize size = aurora_get_window_size();
++                    FILE *out = fopen("frames.csv", "w");
++                    if (out) {
++                        fprintf(out, "%u,%u,%u,%u\n", size.native_fb_width, size.native_fb_height,
++                            size.fb_width, size.fb_height);
++                        for (int j = 1; j < count; ++j)
++                            fprintf(out, "%llu\n", samples[j] - samples[j-1]);
++                        fclose(out);
++                    }
++                    break;
++                }
++            } else {
++                count = 0;
++            }
++        } else if (online || !disableFrameLimiter) {
+             frame_limiter();
+         }
+ #endif
+--- a/extern/aurora/lib/webgpu/gpu.cpp
++++ b/extern/aurora/lib/webgpu/gpu.cpp
+@@ -851,7 +851,7 @@
+   {
+     const wgpu::RequestAdapterOptions options{
+         .featureLevel = wgpu::FeatureLevel::Compatibility,
+-        .powerPreference = wgpu::PowerPreference::HighPerformance,
++        .powerPreference = SDL_getenv("PB_BENCH_LOW") ? wgpu::PowerPreference::LowPower : wgpu::PowerPreference::HighPerformance,
+         .backendType = backend,
+         .compatibleSurface = g_surface,
+     };

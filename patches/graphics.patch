@@ -1,0 +1,452 @@
+--- a/include/port/settings.h
++++ b/include/port/settings.h
+@@ -55,6 +55,7 @@
+         // Video
+         ConfigVar<bool> enableFullscreen;
+         ConfigVar<int> windowPreset;
++        ConfigVar<bool> msaa4x;
+         ConfigVar<bool> enableVsync;
+         ConfigVar<bool> lockAspectRatio;
+         ConfigVar<bool> enableFpsOverlay;
+@@ -93,6 +94,7 @@
+         // Audio
+ 
+         // Input
++        ConfigVar<int> promptLayout;
+         ConfigVar<bool> allowBackgroundInput;
+ 
+         // Cheats
+--- a/src/port/settings.cpp
++++ b/src/port/settings.cpp
+@@ -7,8 +7,9 @@
+     .video = {
+         .enableFullscreen {"video.enableFullscreen", false},
+         .windowPreset {"video.windowPreset", 0},
++        .msaa4x {"video.msaa4x", false},
+         .enableVsync {"video.enableVsync", true},
+-        .lockAspectRatio {"video.lockAspectRatio", false},
++        .lockAspectRatio {"video.lockAspectRatio", true},
+         .enableFpsOverlay {"game.enableFpsOverlay", false},
+         .fpsOverlayCorner {"game.fpsOverlayCorner", 0},
+     },
+@@ -42,6 +43,7 @@
+         // Audio
+ 
+         // Input
++        .promptLayout {"game.promptLayout", 0},
+         .allowBackgroundInput {"game.allowBackgroundInput", true},
+ 
+         // Cheats
+@@ -82,6 +84,8 @@
+     // Video
+     Register(g_userSettings.video.enableFullscreen);
+     Register(g_userSettings.video.windowPreset);
++    Register(g_userSettings.game.promptLayout);
++    Register(g_userSettings.video.msaa4x);
+     Register(g_userSettings.video.enableVsync);
+     Register(g_userSettings.video.lockAspectRatio);
+     Register(g_userSettings.video.enableFpsOverlay);
+@@ -155,3 +159,5 @@
+     return partyboard::getSettings().game.unlockBowsersGnarlyParty.getValue();
+ }
+ }
++
++#include "prompt_icons.hpp"
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -409,6 +409,7 @@
+         config.appName = "Party Board";
+         config.userPath = reinterpret_cast<const char*>(configPathString.c_str());
+         config.cachePath = config.userPath;
++        config.msaa = partyboard::getSettings().video.msaa4x.getValue() ? 4 : 1;
+         config.vsync = partyboard::getSettings().video.enableVsync;
+         config.startFullscreen = partyboard::getSettings().video.enableFullscreen;
+         config.windowPosX = -1;
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -439,6 +439,14 @@
+                     .isSelected = [i] { return display::selected() == i && !VIGetWindowFullscreen(); },
+                 }).on_pressed([i] { display::apply(i); });
+             }
++        });
++        leftPane.register_control(leftPane.add_button("Native fullscreen (4:3)").on_pressed([] {
++            getSettings().video.lockAspectRatio.setValue(true);
++            AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
++            if (!VIGetWindowFullscreen()) display::toggle();
++            config::Save();
++        }), rightPane, [](Pane &pane) {
++            pane.add_text("Use the desktop resolution and preserve the original proportions. F11 restores the window.");
+         });
+         leftPane.register_control(leftPane.add_button("Restore Default Window Size").on_pressed([] {
+             display::apply(0);
+@@ -506,6 +514,10 @@
+             });
+ 
+         leftPane.add_section("Resolution");
++        config_bool_select(leftPane, rightPane, getSettings().video.msaa4x, {
++            .key = "Anti-aliasing (MSAA 4x)",
++            .helpText = "Smooth polygon edges. Requires a restart. Disable on slower GPUs.",
++        });
+         graphics_tuner_control(*this, leftPane, rightPane, getSettings().game.internalResolutionScale,
+             GraphicsTunerProps {
+                 .option = GraphicsOption::InternalResolution,
+@@ -546,6 +558,26 @@
+         };
+ 
+         leftPane.add_section("Controller");
++        static const char *layouts[] = {"Auto", "GameCube", "Xbox", "PlayStation"};
++        leftPane.register_control(leftPane.add_select_button({
++            .key = "Controller Layout",
++            .getValue = [] {
++                int n = getSettings().game.promptLayout.getValue();
++                return Rml::String(layouts[n >= 0 && n < 4 ? n : 0]);
++            },
++            .isModified = [] { return getSettings().game.promptLayout.getValue() != 0; },
++        }), rightPane, [](Pane &pane) {
++            for (int n = 0; n < 4; ++n) {
++                pane.add_button({
++                    .text = layouts[n],
++                    .isSelected = [n] { return getSettings().game.promptLayout.getValue() == n; },
++                }).on_pressed([n] {
++                    getSettings().game.promptLayout.setValue(n);
++                    config::Save();
++                });
++            }
++            pane.add_text("Changes button prompts only. Auto uses the first local gamepad. Custom bindings stay unchanged.");
++        });
+         leftPane.register_control(
+             leftPane.add_button("Configure Controller").on_pressed([this] { push(std::make_unique<ControllerConfigWindow>()); }), rightPane,
+             [](Pane &pane) {
+--- a/src/game/window.c
++++ b/src/game/window.c
+@@ -58,6 +58,9 @@
+ keyBufData winComKeyBuf[256];
+ 
+ static ANIMDATA *iconAnim;
++#ifdef TARGET_PC
++int PartyButtonAtlas(const ANIMDATA *anim) { return anim && anim == iconAnim; }
++#endif
+ static ANIMDATA *cursorAnim;
+ static ANIMDATA *cardAnimA;
+ static ANIMDATA *cardAnimB;
+--- a/src/game/sprput.c
++++ b/src/game/sprput.c
+@@ -190,6 +190,14 @@
+ #ifdef OPTIMIZED_TEXTURE_LOADING
+ {
+     ANIMBMP *bmp_ptr = &anim->bmp[bmp];
++#ifdef TARGET_PC
++    extern int PartyButtonAtlas(const ANIMDATA *);
++    extern ANIMBMP *PartyButtonGlyph(int index);
++    if (PartyButtonAtlas(anim)) {
++        ANIMBMP *glyph = PartyButtonGlyph(bmp);
++        if (glyph) bmp_ptr = glyph;
++    }
++#endif
+     AnimTexData *tex_data = &bmp_ptr->texData[slot];
+     GXTexObj *tex_obj = &tex_data->tex_obj;
+     GXTlutObj *tlut_obj = &tex_data->tlut_obj;
+--- a/src/game/board/lottery.c
++++ b/src/game/board/lottery.c
+@@ -77,6 +77,17 @@
+ static void InitScratchPick(void);
+ static void InitTicketPrizes(void);
+ static void ExecTicketFocus(s32 arg0);
++static void TicketRefresh(ANIMBMP *arg0) {
++    DCFlushRange(arg0->data, arg0->sizeX * arg0->sizeY * 2);
++#ifdef OPTIMIZED_TEXTURE_LOADING
++    // PC cache keys include the texture version, not writes to its pixels.
++    for (int i = 0; i < 8; ++i) {
++        AnimTexData *slot = &arg0->texData[i];
++        if (slot->tex_initialized) GXInitTexObjData(&slot->tex_obj, arg0->data);
++    }
++#endif
++}
++
+ static BOOL ScratchTicketCheckDone(ANIMBMP *arg0);
+ static u16 TicketGetPixel(u16 arg0, u16 arg1, u16 arg2);
+ static s32 TicketUpdate(ANIMBMP *arg0, Vec *arg1, s32 arg2);
+@@ -1105,6 +1116,7 @@
+             var_r23 = TicketGetPixel(temp_r31->sizeX, var_r29, var_r28);
+             temp_r25[var_r23] = 0;
+         }
++        TicketRefresh(temp_r31);
+         HuPrcVSleep();
+     }
+     KillLotteryWin();
+@@ -1476,10 +1488,11 @@
+     s32 var_r20;
+     s8 *temp_r19;
+     s16 *sp38;
++    int changed = 0;
+     s32 sp34;
+     s16 sp26;
+     s16 sp24;
+-    s16 sp22;
++    u16 sp22;
+     s8 spD;
+ 
+     if (GWPlayer[GWSystem.player_curr].com) {
+@@ -1554,12 +1567,13 @@
+                 sp26 += var_r20;
+                 sp22 = TicketGetPixel(sp24, var_r17, sp26);
+                 if (sp22 < arg0->sizeX * arg0->sizeY) {
++                    if (sp38[sp22]) changed = 1;
+                     sp38[sp22] = 0;
+                 }
+             }
+         }
+     }
+-    DCFlushRange(arg0->data, (u32)(arg0->sizeX * arg0->sizeY * 2) >> 3);
++    if (changed) TicketRefresh(arg0);
+     handLastPos = *arg1;
+     return 0;
+ }
+--- a/src/REL/m427Dll/map.c
++++ b/src/REL/m427Dll/map.c
+@@ -1211,7 +1211,7 @@
+         }
+     }
+     for (var_r28 = 0, var_r31 = var_r24->unk4; var_r28 < 2; var_r28++, var_r31++) {
+-        var_r31->unk5C = Hu3DLLightCreate(var_r31->unk2[0], 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0xFA, 0xF0, 0xD2);
++        var_r31->unk5C = Hu3DLLightCreate(var_r31->unk2[0], 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0xFA, 0xF0, 0xD2);
+         Hu3DLLightSpotSet(var_r31->unk2[0], var_r31->unk5C, 37.5f, 4);
+         Hu3DLLightStaticSet(var_r31->unk2[0], var_r31->unk5C, 1);
+         var_r31->unk78.x = 0.0f;
+@@ -1366,7 +1366,7 @@
+ 
+     var_r28 = &Hu3DData[arg0->unk2[arg1]];
+     {
+-        Vec sp8 = { 0.0f, 0.0f, 0.0f };
++        Vec sp8 = { 0.0f, 0.0f, -1.0f };
+         if (arg1 != 0xA) {
+             for (var_r30 = 0; var_r30 < 4; var_r30++) {
+                 if (arg0->unk24[var_r30] == -1.0f) {
+@@ -1650,7 +1650,8 @@
+     sp50.x = var_r30->pos.x + (240.0f * lbl_1_data_1DC[var_r27]);
+     sp50.y = 100.0f + var_r30->pos.y;
+     sp50.z = var_r30->pos.z;
+-    sp44.x = sp44.y = sp44.z = 0.0f;
++    sp44.x = sp44.y = 0.0f;
++    sp44.z = -1.0f;
+     var_f30 = var_r31->unk_10 + (var_f28 * (50.0 * sind(var_r31->unk2C)));
+     Hu3DLLightPointSet(var_r31->unk2, var_r31->unk4, var_f30, 0.5f, 3);
+     Hu3DLLightPosSetV(var_r31->unk2, var_r31->unk4, &sp50, &sp44);
+@@ -1742,14 +1743,14 @@
+         var_r31->unk_6C.x = var_r31->unk_60.x - (50.0f * var_f31);
+         var_r31->unk_6C.y = var_r31->unk_60.y;
+         var_r31->unk_6C.z = var_r31->unk_60.z - (50.0f * var_f30);
+-        Hu3DLLightPosSet(var_r31->unk2[0], var_r31->unk5C, var_r31->unk_60.x, var_r31->unk_60.y, var_r31->unk_60.z, 0.0f, 0.0f, 0.0f);
+         Hu3DLLightPosAimSetV(var_r31->unk2[0], var_r31->unk5C, &var_r31->unk_60, &var_r31->unk_6C);
+         fn_1_9A2C(var_r31->unkB0[0], var_r31->unk84.x, var_r31->unk84.y, var_r31->unk84.z);
+         fn_1_9B14(var_r31->unkB0[0], 0.0f, var_r31->unk90, 0.0f);
+         sp14.x = var_r31->unk84.x;
+         sp14.y = 100.0f + var_r31->unk84.y;
+         sp14.z = 50.0f + var_r31->unk84.z;
+-        sp8.x = sp8.y = sp8.z = 0.0f;
++        sp8.x = sp8.y = 0.0f;
++        sp8.z = -1.0f;
+         Hu3DLLightPosSetV(var_r31->unk1A, 1, &sp14, &sp8);
+     }
+ }
+@@ -1977,10 +1978,10 @@
+         GXClearVtxDesc();
+         GXSetVtxDesc(GX_VA_POS, GX_INDEX16);
+         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_TEX_ST, GX_RGBA6, 0);
+-        GXSETARRAY(GX_VA_POS, &var_r31->unkC, sizeof(var_r31->unkC), sizeof(Vec), TRUE);
++        GXSETARRAY(GX_VA_POS, &var_r31->unkC, 4 * sizeof(Vec), sizeof(Vec), TRUE);
+         GXSetVtxDesc(GX_VA_TEX0, GX_INDEX16);
+         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_RGBA6, 0);
+-        GXSETARRAY(GX_VA_TEX0, &var_r31->unk3C, sizeof(var_r31->unk3C), sizeof(Vec2f), TRUE);
++        GXSETARRAY(GX_VA_TEX0, &var_r31->unk3C, 4 * sizeof(Vec2f), sizeof(Vec2f), TRUE);
+         GXSetVtxDesc(GX_VA_TEX1, GX_INDEX16);
+         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX1, GX_TEX_ST, GX_RGBA6, 0);
+         GXSETARRAY(GX_VA_TEX1, var_r31->unk5C, sizeof(var_r31->unk5C), sizeof(Vec2f), TRUE);
+@@ -2625,6 +2626,7 @@
+     arg0->type = 0;
+     arg0->pos = *arg1;
+     arg0->dir = *arg2;
++    if (!arg2->x && !arg2->y && !arg2->z) arg0->dir.z = -1.0f;
+     arg0->offset.x = arg0->offset.y = arg0->offset.z = 0.0f;
+     arg0->cutoff = 30.0f;
+     arg0->func = 2;
+--- a/src/game/hsfdraw.c
++++ b/src/game/hsfdraw.c
+@@ -1769,6 +1769,18 @@
+         OSReport("Error: No Texture\n");
+         return;
+     }
++    // A CI animation can change the palette and index width between frames.
++    // Reusing the first TLUT for a later frame turns transparent edges opaque.
++    if (attrP->tex_initialized && GXGetTexObjData(&attrP->tex_obj) != bmpPtr->data &&
++        (attrP->tlut_initialized || bmpPtr->dataFmt == HSF_BMPFMT_CI_RGB565 ||
++         bmpPtr->dataFmt == HSF_BMPFMT_CI_RGB5A3 || bmpPtr->dataFmt == HSF_BMPFMT_CI_IA8)) {
++        GXDestroyTexObj(&attrP->tex_obj);
++        if (attrP->tlut_initialized) GXDestroyTlutObj(&attrP->tlut_obj);
++        if (attrP->tex8000_initialized) GXDestroyTexObj(&attrP->tex8000_obj);
++        if (attrP->tlut8000_initialized) GXDestroyTlutObj(&attrP->tlut8000_obj);
++        attrP->tex_initialized = attrP->tlut_initialized = FALSE;
++        attrP->tex8000_initialized = attrP->tlut8000_initialized = FALSE;
++    }
+     var_r27 = bmpPtr->sizeX;
+     var_r26 = bmpPtr->sizeY;
+     var_r22 = (attrP->wrapS == 1) ? GX_REPEAT : GX_CLAMP;
+--- a/src/REL/m404Dll/main.c
++++ b/src/REL/m404Dll/main.c
+@@ -1276,7 +1276,10 @@
+         GXColor sp18 = { 255, 0, 0, 255 };
+         GXColor sp14 = { 255, 255, 255, 192 };
+         GXLoadPosMtxImm(arg1, 0);
+-        GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
++        // The guide and ink share exactly the same geometry. Do not write
++        // the guide depth before the translucent second pass.
++        GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
++        GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+         GXSetNumTexGens(1);
+         GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, 60, GX_FALSE, 125);
+         HuSprTexLoad(var_r31->unk_40, 0, 0, GX_CLAMP, GX_CLAMP, GX_LINEAR);
+@@ -1312,6 +1315,7 @@
+ 
+         GXSetTevColor(GX_TEVREG0, sp14);
+         GXCallDisplayList(var_r31->unk_44, var_r31->unk_48);
++        GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+     }
+ #ifdef TARGET_PC
+     GXDestroyTexObj(&sp3C);
+@@ -1323,8 +1327,11 @@
+     ANIMBMP *bmp;
+     ANIMDATA *anim;
+ 
+-    anim = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(ANIMBMP), MEMORY_DEFAULT_NUM);
+-    bmp = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(ANIMDATA), MEMORY_DEFAULT_NUM);
++    anim = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(*anim), MEMORY_DEFAULT_NUM);
++    bmp = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(*bmp), MEMORY_DEFAULT_NUM);
++    memset(anim, 0, sizeof(*anim));
++    memset(bmp, 0, sizeof(*bmp));
++    anim->bmpNum = 1;
+     anim->bmp = bmp;
+     bmp->sizeX = sizeX;
+     bmp->sizeY = sizeY;
+--- /dev/null
++++ b/src/port/prompt_icons.hpp
+@@ -0,0 +1,120 @@
++#pragma once
++#include "game/animdata.h"
++#include <dolphin/pad.h>
++#include <cmath>
++#include <SDL3/SDL_gamepad.h>
++#include <algorithm>
++
++namespace {
++int localLayout() {
++    int saved = partyboard::getSettings().game.promptLayout.getValue();
++    if (saved >= 1 && saved <= 3) return saved;
++    for (unsigned port=0; port<4; ++port) {
++        switch (PADGetControllerType(port)) {
++            case PAD_TYPE_PS3: case PAD_TYPE_PS4: case PAD_TYPE_PS5: return 3;
++            case PAD_TYPE_XBOX360: case PAD_TYPE_XBOXONE: case PAD_TYPE_STANDARD: return 2;
++            case PAD_TYPE_UNKNOWN: break;
++            default: return 1;
++        }
++    }
++    return 1;
++}
++
++// Draw labels in the original 24-pixel message cells. No controller settings
++// or game state are changed by selecting a different set of glyphs.
++bool letter(char c,int x,int y) {
++    if (x<0 || x>=5 || y<0 || y>=7) return false;
++    const char *rows=nullptr;
++    switch(c) {
++        case 'A': rows="01110100011000111111100011000110001";break;
++        case 'B': rows="11110100011000111110100011000111110";break;
++        case 'X': rows="10001100010101000100010101000110001";break;
++        case 'Y': rows="10001100010101000100001000010000100";break;
++        case 'L': rows="10000100001000010000100001000011111";break;
++        case 'R': rows="11110100011000111110101001001010001";break;
++        case 'S': rows="01111100001000001110000010000111110";break;
++        case 'T': rows="11111001000010000100001000010000100";break;
++        case '1': rows="00100011000010000100001000010001110";break;
++        case '2': rows="01110100010000100010001000100011111";break;
++        default: return false;
++    }
++    return rows[5*y+x]=='1';
++}
++int mappedGlyph(int index) {
++    if (index < 2 || index > 5) return index;
++    static constexpr PADButton face[] = {PAD_BUTTON_A, PAD_BUTTON_B, PAD_BUTTON_X, PAD_BUTTON_Y};
++    for (unsigned port=0; port<4; ++port) {
++        if (PADGetControllerType(port)==PAD_TYPE_UNKNOWN) continue;
++        u32 count=0;
++        auto *buttons=PADGetButtonMappings(port,&count);
++        for (u32 i=0; i<count; ++i) {
++            if (buttons[i].padButton!=face[index-2]) continue;
++            switch(buttons[i].nativeButton) {
++                case SDL_GAMEPAD_BUTTON_SOUTH: return 2;
++                case SDL_GAMEPAD_BUTTON_EAST: return 3;
++                case SDL_GAMEPAD_BUTTON_WEST: return 4;
++                case SDL_GAMEPAD_BUTTON_NORTH: return 5;
++                default: return -1;
++            }
++        }
++        break;
++    }
++    return index;
++}
++struct Prompt {
++    ANIMBMP bmp{};
++    alignas(32) unsigned char pixels[32*24*2]{};
++    void draw(int index, bool ps, const char *text) {
++        const int width=index==11?30:24;
++        const int tiles=(width+3)/4;
++        const bool face=index>=2 && index<=5;
++        static const unsigned xbox[]={0x70ed89,0xff6961,0x68bbff,0xffda49};
++        static const unsigned sony[]={0x83caff,0xff777b,0xff98d6,0x52f4bf};
++        const unsigned color=face?(ps?sony:xbox)[index-2]:0xffffff;
++        bmp.dataFmt=ANIM_BMP_RGB5A3;
++        bmp.pixSize=16;
++        bmp.sizeX=width;
++        bmp.sizeY=24;
++        bmp.dataSize=tiles*4*24*2;
++        bmp.data=pixels;
++        for(int y=0;y<24;y++) for(int x=0;x<width;x++) {
++            float u=x+0.5f-width/2, v=y-11.5f;
++            float ax=std::abs(u),ay=std::abs(v);
++            float edge=face?std::sqrt(u*u+v*v)-9.6f:std::max(ax-9.5f,ay-7.5f);
++            if(edge>0.95f) continue;
++            bool ink=false;
++            if(face && ps){
++                if(index==2) ink=ax+ay<10.5f && std::abs(ax-ay)<1.6f;
++                if(index==3) ink=u*u+v*v>=21 && u*u+v*v<=43;
++                if(index==4) ink=std::max(ax,ay)>=4 && std::max(ax,ay)<=6;
++                if(index==5) ink=v>=-7 && v<=5 && ax<=(v+8)*0.56f &&
++                    (ax>=(v+4)*0.56f || v>=3);
++            } else if(face) ink=letter(text[0],(x-7)/2,(y-5)/2);
++            else {
++                int col=x-width/2+8;
++                if(col>=0 && col<16 && y>=5 && y<19)
++                    ink=letter(text[col/8],(col%8)*6/8,(y-5)/2);
++            }
++            unsigned rgb=ink?color:edge>=-0.65f?0xe4ecf7:0x151b29;
++            unsigned word=0x8000|((rgb>>9)&0x7c00)|((rgb>>6)&0x3e0)|((rgb>>3)&31);
++            int i=2*((y/4*tiles+x/4)*16+(y%4)*4+x%4);
++            pixels[i]=word>>8;
++            pixels[i+1]=word&255;
++        }
++    }
++};
++}
++extern "C" ANIMBMP *PartyButtonGlyph(int index) {
++    static const char *xbox[]={"LS",nullptr,"A","B","X","Y","RT","RT","LT","LT","RS","RB"};
++    static const char *sony[]={"LS",nullptr,"X","O","S","T","R2","R2","L2","L2","RS","R1"};
++    if(index<0 || index>=12 || !xbox[index])return nullptr;
++    int mode=localLayout();
++    if(mode==1)return nullptr;
++    index=mappedGlyph(index);
++    if(index<0)return nullptr;
++    static Prompt cache[2][12];
++    auto &item=cache[mode-2][index];
++    if(!item.bmp.data)item.draw(index,mode==3,(mode==3?sony:xbox)[index]);
++    return &item.bmp;
++}
++

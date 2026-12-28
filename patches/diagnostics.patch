@@ -1,0 +1,364 @@
+--- a/extern/aurora/lib/webgpu/gpu.cpp
++++ b/extern/aurora/lib/webgpu/gpu.cpp
+@@ -866,6 +866,13 @@
+   }
+   if (!allowCpu && g_adapterInfo.adapterType == wgpu::AdapterType::CPU && backend != wgpu::BackendType::Null) {
+     Log.warn("Ignoring CPU adapter: {}", adapterName);
++    g_adapterInfo = {};
++    g_adapter = {};
++    return false;
++  }
++  // Never present a Null adapter as a usable hardware backend.
++  if (g_adapterInfo.backendType == wgpu::BackendType::Null && backend != wgpu::BackendType::Null) {
++    Log.warn("Unexpected Null adapter rejected");
+     g_adapterInfo = {};
+     g_adapter = {};
+     return false;
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -492,7 +492,7 @@
+                                                   return Rml::String { "Off" };
+                                               }
+                                               const int idx = getSettings().video.fpsOverlayCorner.getValue();
+-                                              return Rml::String { kFpsOverlayCornerNames[idx] };
++                                              return Rml::String { kFpsOverlayCornerNames[idx >= 0 && idx < 4 ? idx : 0] };
+                                           },
+                                       .isModified =
+                                           [] {
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -44,6 +44,7 @@
+
+ // Keep logical camera coordinates and inputs unchanged. Only the main
+ // presentation pass consumes this frame's horizontal expansion factor.
++int PBDiagnosticScene = -1;
+ float PBViewWidth = 1.0f;
+ static void UpdateViewWidth(int online) {
+     const int mode = partyboard_wide_mode();
+@@ -195,6 +196,7 @@
+
+         HuPerfBegin(2);
+ #ifdef TARGET_PC
++        PBDiagnosticScene = omcurovl;
+         UpdateViewWidth(online);
+         aurora_begin_frame();
+ #endif
+--- a/src/port/online.cpp
++++ b/src/port/online.cpp
+@@ -6,6 +6,9 @@
+ #include <cstring>
+ #include <string>
+ #include <dolphin/pad.h>
++#include <chrono>
++#include <atomic>
++std::atomic<int> pbSyncUs{-1};
+
+ // Aurora exposes this budget setter through its private GX API.
+ namespace aurora::gx::texture {
+@@ -61,9 +64,12 @@
+     f.end |= uint32_t(OnlineLocalEventMusic()) << 8;
+     f.end |= uint32_t(onlineRumbleMask) << 16;
+     unsigned char reply[34]{};
++    auto started = std::chrono::steady_clock::now();
+     if(!transfer(&f,sizeof(f),true)) return 0;
+     if(len && (!transfer(&len,4,true) || !transfer(state,len,true))) return 0;
+     if(!transfer(reply,sizeof(reply),false)) return 0;
++    pbSyncUs.store(int(std::chrono::duration_cast<std::chrono::microseconds>(
++        std::chrono::steady_clock::now()-started).count()), std::memory_order_relaxed);
+     onlineRumbleMask = reply[0] >> 4;
+     reply[0] &= 15;
+     if(reply[0]>4 || !reply[0]) return 0;
+--- a/src/port/ui/ui.cpp
++++ b/src/port/ui/ui.cpp
+@@ -1,5 +1,7 @@
+ // Credits: TwilitRealm
+ #include "../display.hpp"
++#include <atomic>
++std::atomic<bool> pbDetails{false}, pbExport{false};
+
+ #include "ui.hpp"
+
+@@ -134,6 +136,14 @@
+
+ void handle_event(const SDL_Event &event) noexcept
+ {
++    if (event.type == SDL_EVENT_KEY_DOWN && (event.key.key == SDLK_F3 || event.key.key == SDLK_F4)
++        && !(event.key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI))) {
++        if (!event.key.repeat) {
++            if (event.key.key == SDLK_F3) { pbDetails = !pbDetails.load(); pbExport = false; }
++            else { pbDetails = true; pbExport = true; }
++        }
++        return;
++    }
+     if (event.type == SDL_EVENT_KEY_DOWN &&
+         (event.key.key == SDLK_F11 || (event.key.key == SDLK_RETURN && (event.key.mod & SDL_KMOD_ALT)))) {
+         if (!event.key.repeat) display::toggle();
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -1,5 +1,8 @@
+ // Credits: TwilitRealm
+ #include "display.hpp"
++#include <SDL3/SDL_messagebox.h>
++#include <atomic>
++static std::atomic<bool> missingLibrary{false}, cpuRejected{false};
+
+ #include "imgui/ImGuiEngine.hpp"
+ #include "iso_validate.hpp"
+@@ -100,6 +103,11 @@
+
+ void aurora_log_callback(AuroraLogLevel level, const char* module, const char *message, unsigned int len)
+ {
++    const std::string_view text(message, len);
++    if (text.find("Ignoring CPU adapter") != text.npos) cpuRejected = true;
++    if (text.find("Failed to load lib") != text.npos || text.find("cannot open shared object") != text.npos ||
++        text.find("Failed to load vulkan") != text.npos || text.find("Failed to load DLL") != text.npos)
++        missingLibrary = true;
+     const char *levelStr = "??";
+     FILE *out = stdout;
+     switch (level) {
+@@ -191,6 +199,8 @@
+             return "Null"sv;
+     }
+ }
++
++std::string_view pbRenderer() { return backend_name(aurora_get_backend()); }
+
+ static bool IsBackendAvailable(AuroraBackend backend) {
+     if (backend == BACKEND_AUTO) {
+@@ -385,7 +395,9 @@
+     },
+ };
+
++void pbWaitForCounters();
+ extern "C" int port_main(int argc, char* argv[]) {
++    struct DrainCounters { ~DrainCounters() { pbWaitForCounters(); } } drain;
+     // On iOS, when connected to an external monitor, SDLUIKitSceneDelegate scene:willConnectToSession:
+     // can call our main function again. Explicitly guard against this reinitialization.
+     if (mainCalled) {
+@@ -426,6 +438,20 @@
+         // config.imGuiInitCallback = &aurora_imgui_init_callback;
+         config.allowTextureDumps = false;
+         auroraInfo = aurora_initialize(argc, argv, &config);
++        if (auroraInfo.backend == BACKEND_NULL) {
++            const char *reason = config.desiredBackend == BACKEND_NULL
++                ? "Rendu Null selectionne. Choisissez Auto dans backend.graphicsBackend."
++                : missingLibrary.load()
++                ? "Aucun rendu utilisable. Une bibliotheque graphique manque ou ne se charge pas. Verifiez les pilotes et les bibliotheques Vulkan/EGL."
++                : cpuRejected.load()
++                ? "Seul un rendu logiciel a ete detecte. Installez le pilote du GPU ou choisissez le GPU dedie."
++                : "Aucun GPU compatible disponible. Verifiez le pilote et le choix du processeur graphique.";
++            fprintf(stderr, "PartyBoard: %s\n", reason);
++            fflush(stderr);
++            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "PartyBoard - affichage indisponible", reason, nullptr);
++            aurora_shutdown();
++            return 42;
++        }
+     }
+
+ #ifdef PARTY_BOARD_DISCORD
+@@ -449,19 +475,6 @@
+     // partyboard::audio::SetMasterVolume(partyboard::getSettings().audio.masterVolume / 100.0f);
+     // partyboard::audio::SetEnableReverb(partyboard::getSettings().audio.enableReverb);
+     // partyboard::audio::EnableHrtf = partyboard::getSettings().audio.enableHrtf;
+-
+-    // Run ImGui UI loop if Aurora couldn't initialize a backend
+-    if (auroraInfo.backend == BACKEND_NULL) {
+-        launchUILoop();
+-        fflush(stdout);
+-        fflush(stderr);
+-#ifdef PARTY_BOARD_DISCORD
+-        partyboard::discord::shutdown();
+-#endif
+-        partyboard::ui::shutdown();
+-        aurora_shutdown();
+-        return 0;
+-    }
+
+     partyboard::ui::initialize();
+     partyboard::ui::push_document(std::make_unique<partyboard::ui::Overlay>(), true, true);
+--- a/extern/aurora/lib/gx/texture.cpp
++++ b/extern/aurora/lib/gx/texture.cpp
+@@ -502,6 +502,7 @@
+ } // namespace
+
+ const TextureStats& texture_stats() noexcept { return s_stats; }
++extern "C" uint64_t pbTextureBytes() { return s_stats.contentCacheBytes; }
+
+ namespace texture {
+ GXState::CopyTextureRef resolve_copy_texture(const GXState::CopyTextureKey& key) noexcept {
+--- a/src/port/ui/overlay.cpp
++++ b/src/port/ui/overlay.cpp
+@@ -16,6 +16,137 @@
+ #if defined(__APPLE__)
+ #include <TargetConditionals.h>
+ #endif
++
++#include <atomic>
++#include <SDL3/SDL_cpuinfo.h>
++#include <filesystem>
++#include <fstream>
++#include <aurora/aurora.h>
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <psapi.h>
++#include <future>
++#include <pdh.h>
++#include <pdhmsg.h>
++#include <vector>
++#pragma comment(lib,"pdh.lib")
++namespace {
++std::future<std::pair<double,double>> pending;
++struct VideoCounters {
++    PDH_HQUERY query{};
++    PDH_HCOUNTER engine{}, memory{};
++    std::wstring prefix = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
++    VideoCounters() {
++        if (PdhOpenQueryW(nullptr,0,&query) != ERROR_SUCCESS) return;
++        PdhAddEnglishCounterW(query,LR"(\GPU Engine(*)\Utilization Percentage)",0,&engine);
++        PdhAddEnglishCounterW(query,LR"(\GPU Process Memory(*)\Dedicated Usage)",0,&memory);
++    }
++    ~VideoCounters() { if (query) PdhCloseQuery(query); }
++    double read(PDH_HCOUNTER counter, bool busy) {
++        DWORD bytes=0, count=0;
++        if (!counter || PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&bytes,&count,nullptr) != PDH_MORE_DATA
++            || bytes > 8*1024*1024) return -1;
++        std::vector<PDH_FMT_COUNTERVALUE_ITEM_W> data(bytes/sizeof(PDH_FMT_COUNTERVALUE_ITEM_W)+1);
++        if (PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&bytes,&count,data.data()) != ERROR_SUCCESS) return -1;
++        double result = -1;
++        for (DWORD i=0; i<count; ++i) {
++            const auto &v = data[i].FmtValue;
++            if (!data[i].szName || !std::wstring_view(data[i].szName).starts_with(prefix) ||
++                (v.CStatus != PDH_CSTATUS_VALID_DATA && v.CStatus != PDH_CSTATUS_NEW_DATA)) continue;
++            result = busy ? (std::max)(result,v.doubleValue) : (std::max)(0.,result)+v.doubleValue;
++        }
++        return result;
++    }
++};
++}
++#else
++#include <sys/resource.h>
++#include <unistd.h>
++#endif
++void pbWaitForCounters() {
++#ifdef _WIN32
++    if (pending.valid()) pending.wait();
++#endif
++}
++extern std::atomic<bool> pbDetails, pbExport;
++extern std::atomic<int> pbSyncUs;
++#include <port/main.h>
++extern "C" int PBDiagnosticScene;
++extern "C" uint64_t pbTextureBytes();
++std::string_view pbRenderer();
++
++namespace {
++std::string pbReport(float fps, bool save) {
++    std::string gpu="N/A", vram="N/A";
++    double cpu = -1;
++    long long ram = -1;
++#ifdef _WIN32
++    static Uint64 nextQuery = 0;
++    static std::pair<double,double> sampled{-1,-1};
++    const auto ticks = SDL_GetTicks();
++    if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
++        try { sampled = pending.get(); } catch (...) { sampled = {-1,-1}; }
++    }
++    if (!pending.valid() && ticks >= nextQuery) {
++        if (ticks > nextQuery + 3000) sampled = {-1,-1};
++        nextQuery = ticks + 2000;
++        try {
++            pending = std::async(std::launch::async, []() -> std::pair<double,double> {
++                static VideoCounters video;
++                if (!video.query || PdhCollectQueryData(video.query) != ERROR_SUCCESS) return {-1,-1};
++                return {video.read(video.engine,true), video.read(video.memory,false)};
++            });
++        } catch (...) { sampled = {-1,-1}; }
++    }
++    if (sampled.first>=0) gpu=fmt::format("{:.0f}%",sampled.first);
++    if (sampled.second>=0) vram=fmt::format("{:.0f} MiB",sampled.second/1048576.);
++    PROCESS_MEMORY_COUNTERS_EX mem{};
++    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem)))
++        ram = mem.WorkingSetSize >> 20;
++    FILETIME created, exited, kernel, user;
++    if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
++        auto seconds = [](FILETIME t) { return (double(t.dwHighDateTime)*4294967296.0+t.dwLowDateTime)*1e-7; };
++        cpu = seconds(kernel)+seconds(user);
++    }
++#else
++    struct rusage usage{};
++    if (!getrusage(RUSAGE_SELF, &usage))
++        cpu = usage.ru_utime.tv_sec + usage.ru_stime.tv_sec + (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec)*1e-6;
++#ifdef __linux__
++    long long pages, resident;
++    long pageSize = sysconf(_SC_PAGESIZE);
++    if (pageSize > 0 && (std::ifstream("/proc/self/statm") >> pages >> resident))
++        ram = (resident*pageSize) >> 20;
++#endif
++#endif
++    static double prev = -1;
++    static Uint64 last = 0;
++    auto now = SDL_GetTicksNS();
++    auto load = cpu >= prev && prev >= 0 && now > last
++        ? fmt::format("{:.1f}%", (cpu-prev)*1.e11/(now-last)/(std::max)(1, SDL_GetNumLogicalCPUCores())) : std::string("N/A");
++    last = now;
++    prev = cpu;
++    int wait = pbSyncUs.load();
++    auto size = aurora_get_window_size();
++    auto report = fmt::format("{}  {}x{}  Scene {}\nRAM {}  CPU {}\nGPU {}  VRAM {}\nCache {} MiB\n{}",
++        pbRenderer(), size.native_fb_width, size.native_fb_height, PBDiagnosticScene,
++        ram < 0 ? std::string("N/A") : fmt::format("{} MiB",ram), load, gpu, vram, pbTextureBytes() >> 20,
++        wait < 0 ? std::string("Local") : fmt::format("Sync {:.2f} ms  Ping N/A", wait/1000.0));
++    if (save) {
++        auto dir = PartyBoard_ConfigPath / "Diagnostics";
++        std::error_code ec;
++        std::filesystem::create_directories(dir,ec);
++        std::ofstream out(dir / "performance.txt");
++        out << fmt::format("{:.1f} FPS  {:.2f} ms\n",fps,fps > 0 ? 1000.f/fps : 0.f) << report << '\n';
++        out.close();
++        report += out ? "\nExport OK" : "\nExport error";
++    }
++    return report;
++}
++}
+
+ namespace partyboard::ui {
+ namespace {
+@@ -236,10 +367,11 @@
+     }
+
+     if (mFpsCounter != nullptr) {
+-        if (getSettings().video.enableFpsOverlay.getValue()) {
++        const bool details = pbDetails.load();
++        if (details || getSettings().video.enableFpsOverlay.getValue()) {
+             const int idx = getSettings().video.fpsOverlayCorner.getValue();
+             mFpsCounter->SetAttribute("open", "");
+-            mFpsCounter->SetAttribute("corner", kFpsCorners[idx]);
++            mFpsCounter->SetAttribute("corner", kFpsCorners[idx >= 0 && idx < 4 ? idx : 0]);
+
+             const Uint64 perfFreq = SDL_GetPerformanceFrequency();
+             float fps = 0.f;
+@@ -249,9 +381,19 @@
+             // Limit updates to twice per second
+             const bool refreshLabel
+                 = perfFreq == 0 || mFpsLastUpdate == 0 || static_cast<double>(now - mFpsLastUpdate) >= 0.5 * static_cast<double>(perfFreq);
+-            if (refreshLabel) {
++            if (refreshLabel || (details && pbExport.load())) {
+                 mFpsLastUpdate = now;
+-                mFpsCounter->SetInnerRML(escape(fmt::format("{:.0f} FPS", fps)));
++                auto label = escape(fmt::format("{:.0f} FPS", fps));
++                if (details) {
++                    label += escape(fmt::format("  {:.2f} ms", fps > 0 ? 1000.f/fps : 0.f));
++                    auto report = pbReport(fps, pbExport.exchange(false));
++                    for (size_t pos = 0, end; pos < report.size(); pos = end+1) {
++                        end = report.find('\n',pos);
++                        label += "<br/>" + escape(report.substr(pos,end-pos));
++                        if (end == std::string::npos) break;
++                    }
++                }
++                mFpsCounter->SetInnerRML(label);
+             }
+         }
+         else {

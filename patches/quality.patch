@@ -1,0 +1,136 @@
+--- a/include/port/settings.h
++++ b/include/port/settings.h
+@@ -57,4 +57,8 @@
+         ConfigVar<int> windowPreset;
+         ConfigVar<bool> msaa4x;
++        ConfigVar<bool> fxaa;
++        ConfigVar<int> anisotropy;
++        ConfigVar<bool> smoothShadows;
++        ConfigVar<int> effectDensity;
+         ConfigVar<bool> enableVsync;
+         ConfigVar<bool> lockAspectRatio;
+@@ -147,4 +151,6 @@
+ bool partyboard_settings_enableTurboKeybind(void);
+ int partyboard_wide_mode(void);
++bool partyboard_smooth_shadows(void);
++int partyboard_effect_density(void);
+ bool partyboard_settings_skipBootSequence(void);
+ bool partyboard_settings_unlock_all_minigames(void);
+--- a/src/game/chrman.c
++++ b/src/game/chrman.c
+@@ -85,4 +85,15 @@
+ static CHARWORK charWork[CHARNO_MAX];
+ static s16 effectMdl[CHAR_EFFECT_AND_PARTICLE_MAX];
++#ifdef TARGET_PC
++#include "port/settings.h"
++static void UpdateEffect(HU3DMODEL *, HU3DPARTICLE *, Mtx);
++int PBCharacterDensity(HU3DMODEL *model, HU3DPARTICLE *particle) {
++    if (particle->hook != UpdateEffect) return 100;
++    // Leave status symbols, stun birds and gameplay effects untouched.
++    for (int i = 2; i <= 6; ++i)
++        if (effectMdl[i] >= 0 && model == &Hu3DData[effectMdl[i]]) return partyboard_effect_density();
++    return 100;
++}
++#endif
+ static EFFECTPARAM *particleData[CHAR_EFFECT_AND_PARTICLE_MAX];
+ static Process *itemHookProcess[CHAR_MOT_MAX];
+--- a/src/game/hsfanim.c
++++ b/src/game/hsfanim.c
+@@ -711,7 +711,14 @@
+     particleDataP = particleP->data;
+     vtxBuf = particleP->vtxBuf;
++    // Cull quads only after the simulation hook has updated every particle.
++    int density = 100;
++#ifdef TARGET_PC
++    extern int PBCharacterDensity(HU3DMODEL *, HU3DPARTICLE *);
++    density = PBCharacterDensity(arg0, particleP);
++#endif
+     MTXROMultVecArray(basePosMtx, &basePos[0], initVtx, 4);
+     for (i = 0, dispF = FALSE; i < particleP->maxCnt; i++, particleDataP++) {
+-        if (particleDataP->scale && (particleDataP->cameraBit & Hu3DCameraBit)) {
++        if (particleDataP->scale && (particleDataP->cameraBit & Hu3DCameraBit) &&
++            (density == 100 || i % 4 < density / 25)) {
+             if (!particleDataP->zRot) {
+                 scale = particleDataP->scale;
+--- a/src/game/hsfdraw.c
++++ b/src/game/hsfdraw.c
+@@ -456,4 +456,5 @@
+ #include "game/object.h"
+ #include "game/pb_view.h"
++#include "port/settings.h"
+ extern float PBViewWidth;
+
+@@ -1681,5 +1682,9 @@
+     // TODO cache, but remember that buf and maybe unk_02 too can be reassigned
+     GXInitTexObj(&texObj, Hu3DShadowData.buf, Hu3DShadowData.size, Hu3DShadowData.size, GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+-    GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
++    u8 filter = GX_LINEAR;
++#ifdef TARGET_PC
++    if (!partyboard_smooth_shadows()) filter = GX_NEAR;
++#endif
++    GXInitTexObjLOD(&texObj, filter, filter, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+     GXLoadTexObj(&texObj, shadowMapNo);
+ #ifdef TARGET_PC
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -459,4 +459,11 @@
+         config.cachePath = config.userPath;
+         config.msaa = partyboard::getSettings().video.msaa4x.getValue() ? 4 : 1;
++        auto &video = partyboard::getSettings().video;
++        config.fxaa = video.fxaa.getValue();
++        const int af = video.anisotropy.getValue();
++        if (af == 1 || af == 2 || af == 4 || af == 8 || af == 16) {
++            config.maxTextureAnisotropy = af;
++            config.overrideAnisotropy = true;
++        }
+         config.vsync = partyboard::getSettings().video.enableVsync;
+         config.startFullscreen = partyboard::getSettings().video.enableFullscreen;
+--- a/src/port/settings.cpp
++++ b/src/port/settings.cpp
+@@ -9,4 +9,8 @@
+         .windowPreset {"video.windowPreset", 0},
+         .msaa4x {"video.msaa4x", false},
++        .fxaa {"video.fxaa", false},
++        .anisotropy {"video.anisotropy", 0},
++        .smoothShadows {"video.smoothShadows", true},
++        .effectDensity {"video.effectDensity", 100},
+         .enableVsync {"video.enableVsync", true},
+         .lockAspectRatio {"video.lockAspectRatio", true},
+@@ -94,4 +98,8 @@
+     for(auto &layout : g_userSettings.game.portLayout) Register(layout);
+     Register(g_userSettings.video.msaa4x);
++    Register(g_userSettings.video.fxaa);
++    Register(g_userSettings.video.anisotropy);
++    Register(g_userSettings.video.smoothShadows);
++    Register(g_userSettings.video.effectDensity);
+     Register(g_userSettings.video.enableVsync);
+     Register(g_userSettings.video.lockAspectRatio);
+@@ -151,4 +159,13 @@
+ }
+
++bool partyboard_smooth_shadows(void) {
++    return partyboard::getSettings().video.smoothShadows.getValue();
++}
++
++int partyboard_effect_density(void) {
++    int percent = partyboard::getSettings().video.effectDensity.getValue();
++    return percent == 50 || percent == 75 ? percent : 100;
++}
++
+ int partyboard_wide_mode(void) {
+     auto &video = partyboard::getSettings().video;
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -538,4 +538,12 @@
+             .helpText = "Smooth polygon edges. Requires a restart. Disable on slower GPUs.",
+         });
++        config_bool_select(leftPane, rightPane, getSettings().video.fxaa, {
++            .key = "FXAA",
++            .helpText = "Filter edges in the final game image. Requires a restart.",
++        });
++        config_bool_select(leftPane, rightPane, getSettings().video.smoothShadows, {
++            .key = "Smooth shadows",
++            .helpText = "Filter standard projected shadows.",
++        });
+         graphics_tuner_control(*this, leftPane, rightPane, getSettings().game.internalResolutionScale,
+             GraphicsTunerProps {

@@ -1,0 +1,54 @@
+--- a/include/game/board/chaos.h
++++ b/include/game/board/chaos.h
+@@ -36,7 +36,22 @@
+ __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *, char *, unsigned long);
+ #endif
++#ifndef CHAOS_TEST
++#include "game/gamework_data.h"
++#endif
++// Stable for all reads of the same event, even across overlays and reloads.
++// No draws from the game's RNG, including on skipped turns.
++static inline int ChaosPlusActive(unsigned seed, unsigned board, unsigned turn,
++                                  unsigned rule, unsigned every, unsigned percent) {
++    if (!turn || !every || (turn-1)%every || !percent) return 0;
++    if (percent>=100) return 1;
++    unsigned x = (seed<<16) | (board<<12) | (turn<<5) | rule;
++    x ^= x>>16; x *= 0x7feb352du;
++    x ^= x>>15; x *= 0x846ca68bu;
++    x ^= x>>16;
++    return x%100 < percent;
++}
+ static inline int PartyRuleEnabled(enum PartyRule rule) {
+     // The launcher sets this once before starting the game process.
+-    static unsigned mask;
++    static unsigned mask, every, percent, plusSeed;
+     static int loaded;
+     if (!loaded) {
+@@ -48,6 +63,26 @@
+ #endif
+         mask = value ? (unsigned)strtoul(value, NULL, 16) : 0;
++#if defined(_WIN32) && !defined(CHAOS_TEST)
++        char modeBuffer[15];
++        const char *mode = GetEnvironmentVariableA("PB_MODE", modeBuffer, sizeof(modeBuffer)) == 14 ? modeBuffer : NULL;
++#else
++        const char *mode = getenv("PB_MODE");
++#endif
++        if (mode && mode[0]=='X') {
++            unsigned len=0;
++            while (mode[len]) ++len;
++            if (len==14) {
++                char chance[3]={mode[8],mode[9],0};
++                every=mode[7]-'0';
++                percent=(unsigned)strtoul(chance,NULL,16);
++                plusSeed=(unsigned)strtoul(mode+10,NULL,16);
++            }
++        }
+         loaded = 1;
+     }
+-    return (mask >> rule) & 1u;
++    if (!((mask >> rule) & 1u)) return 0;
++#ifndef CHAOS_TEST
++    if (every) return ChaosPlusActive(plusSeed,GWSystem.board,GWSystem.turn,rule,every,percent);
++#endif
++    return 1;
+ }

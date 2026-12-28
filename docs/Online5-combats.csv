@@ -1,0 +1,25 @@
+﻿Essai;Instances;Manche;Fin synchronisée à l’image;État
+beforeB;2;1;;Désynchronisation attendue à 2407
+afterB;2;1;3290;OK
+afterC;3;1;3290;OK
+normal2;2;1;3290;OK
+normal2;2;2;6602;OK
+normal2;2;3;9890;OK
+normal2;2;4;13202;OK
+normal2;2;5;16514;OK
+normal2;2;6;19826;OK
+normal3;3;1;3290;OK
+normal3;3;2;6602;OK
+normal3;3;3;9890;OK
+normal3;3;4;13202;OK
+normal3;3;5;16514;OK
+normal3;3;6;19826;OK
+normal4;4;1;3290;OK
+normal4;4;2;6602;OK
+normal4;4;3;9890;OK
+normal4;4;4;13202;OK
+normal4;4;5;16514;OK
+normal4;4;6;19826;OK
+bots2;2;1;3290;OK
+bots2;2;2;6602;OK
+bots2;2;3;9890;OK

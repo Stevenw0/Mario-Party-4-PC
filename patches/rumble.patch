@@ -1,0 +1,184 @@
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -56,6 +56,39 @@
+ static u8 _PadDStkRepOld[4];
+ static s8 _PadErr[4];
+ static u32 RumbleBit;
++#ifdef TARGET_PC
++// One bit per physical controller before exchange, per game seat afterwards.
++unsigned char onlineRumbleMask;
++#endif
++
++static int MotorPort(int seat)
++{
++    if ((unsigned)seat >= 4) return -1;
++#ifdef TARGET_PC
++    if (OnlineEnabled()) {
++        static int first = -1, count;
++        if (first < 0) {
++            const char *local = getenv("PB_LOCAL_PADS");
++            // First global seat and count, both single digits. Fail closed.
++            if (!local || local[0] < '0' || local[0] > '3' ||
++                local[1] < '1' || local[1] > '4' || local[2] ||
++                local[0] - '0' + local[1] - '0' > 4) return -1;
++            first = local[0] - '0';
++            count = local[1] - '0';
++        }
++        seat -= first;
++        if ((unsigned)seat >= (unsigned)count) return -1;
++    }
++#endif
++    return seat;
++}
++
++static void GameMotor(int seat, u32 command)
++{
++    int port = MotorPort(seat);
++    if (port < 0) return;
++    PADControlMotor(port, command);
++}
+ s32 VCounter;
+ 
+ static u32 chanTbl[4] = { PAD_CHAN0_BIT, PAD_CHAN1_BIT, PAD_CHAN2_BIT, PAD_CHAN3_BIT };
+@@ -85,7 +118,7 @@
+     HuPadRead();
+     for(i=0; i<4; i++) {
+         if(_PadErr[i] == PAD_ERR_NONE) {
+-            PADControlMotor(i, PAD_MOTOR_STOP_HARD);
++            GameMotor(i, PAD_MOTOR_STOP_HARD);
+         }
+         rumbleData[i].duration = 0;
+         _PadRepCnt[i] = 0;
+@@ -189,11 +222,17 @@
+             if (omcurovl >= DLL_w01dll && omcurovl <= DLL_w06dll && GWSystem.turn) playedBoard=1;
+             u32 finished = (omcurovl == DLL_bootdll && omovlevtno == 1 && getenv("PB_MATCH")) ||
+                 (playedBoard && omcurovl == DLL_modeseldll);
++            onlineRumbleMask = 0;
++            for (int port=0; port<4; ++port)
++                if (RumbleBit & chanTbl[port]) onlineRumbleMask |= 1u << port;
+             if (!OnlineExchange(status, ((u32)omcurovl & 65535u) | ((u32)GWSystem.turn << 16), OnlineRandomState(), digest, finished)) {
++                HuPadRumbleAllStop();
+                 PartyBoard_IsRunning = FALSE;
+                 return;
+             }
+             RumbleBit = 0;
++            for (int seat=0; seat<4; ++seat)
++                if (onlineRumbleMask & (1u << seat)) RumbleBit |= chanTbl[seat];
+         }
+ #endif
+         chan = 0;
+@@ -201,11 +240,15 @@
+             PADStatus *curr_status = &status[i];
+             PadRumble *rumble = &rumbleData[i];
+             if(padStatErrOld[i] && curr_status->err == PAD_ERR_NONE) {
+-                PADControlMotor(i, PAD_MOTOR_STOP_HARD);
++                GameMotor(i, PAD_MOTOR_STOP_HARD);
+                 rumble->duration = 0;
+             }
+             padStatErrOld[i] = curr_status->err;
+             if(curr_status->err != PAD_ERR_NONE) {
++                if (rumble->duration) {
++                    GameMotor(i, PAD_MOTOR_STOP_HARD);
++                    rumble->duration = 0;
++                }
+                 _PadErr[i] = curr_status->err;
+                 if(curr_status->err != PAD_ERR_TRANSFER && curr_status->err != PAD_ERR_NOT_READY) {
+                     chan |= chanTbl[i];
+@@ -240,23 +283,14 @@
+                 _PadTrigL[i] = curr_status->triggerLeft;
+                 _PadTrigR[i] = curr_status->triggerRight;
+                 _PadErr[i] = curr_status->err;
+-                if(rumble->duration
+-#ifdef TARGET_PC
+-                && !OnlineEnabled()
+-#endif
+-            ) {
+-                    s16 time = rumble->time%(rumble->off+rumble->on);
+-                    if(time == 0) {
+-                        PADControlMotor(i, PAD_MOTOR_RUMBLE);
++                if (rumble->duration) {
++                    if (rumble->time >= rumble->duration) {
++                        GameMotor(i, PAD_MOTOR_STOP_HARD);
++                        rumble->duration = 0;
+                     } else {
+-                        if(time == rumble->off) {
+-                            PADControlMotor(i, PAD_MOTOR_STOP);
+-                        }
+-                    }
+-                    rumble->time++;
+-                    if(rumble->time > rumble->duration) {
+-                        PADControlMotor(i, PAD_MOTOR_STOP_HARD);
+-                        rumble->duration = 0;
++                        int phase = rumble->time++ % (rumble->off + rumble->on);
++                        if (!phase) GameMotor(i, PAD_MOTOR_RUMBLE);
++                        else if (phase == rumble->off) GameMotor(i, PAD_MOTOR_STOP);
+                     }
+                 }
+             }
+@@ -316,8 +350,18 @@
+ 
+ void HuPadRumbleSet(s16 pad, s16 duration, s16 off, s16 on)
+ {
++    if (MotorPort(pad) < 0 || duration <= 0 || off < 0 || on < 0 || !(off + on)) return;
+     PadRumble *rumble = &rumbleData[pad];
+     if(_PadErr[pad] == PAD_ERR_NONE) {
++#ifdef TARGET_PC
++        // Short GameCube impacts can end before a PC motor spins up. Keep
++        // longer rhythmic cues intact, including rumble-based minigames.
++        if (OnlineEnabled() && duration <= 12) {
++            if (duration < 6) duration = 6;
++            off = duration;
++            on = 0;
++        }
++#endif
+         rumble->duration = duration;
+         rumble->off = off;
+         rumble->on = on;
+@@ -327,10 +371,11 @@
+ 
+ void HuPadRumbleStop(s16 pad)
+ {
++    if (MotorPort(pad) < 0) return;
+     PadRumble *rumble = &rumbleData[pad];
+     if(_PadErr[pad] == PAD_ERR_NONE) {
+         rumble->duration = 0;
+-        PADControlMotor(pad, PAD_MOTOR_STOP_HARD);
++        GameMotor(pad, PAD_MOTOR_STOP_HARD);
+     }
+ }
+ 
+@@ -340,7 +385,7 @@
+     for(i=0; i<4; i++) {
+         rumbleData[i].duration = 0;
+         if(_PadErr[i] == PAD_ERR_NONE) {
+-            PADControlMotor(i, PAD_MOTOR_STOP_HARD);
++            GameMotor(i, PAD_MOTOR_STOP_HARD);
+         }
+     }
+ }
+--- a/src/port/online.cpp
++++ b/src/port/online.cpp
+@@ -27,6 +27,7 @@
+     return true;
+ }
+ }
++extern "C" unsigned char onlineRumbleMask;
+ extern "C" int OnlineLoadTurn(const void*,unsigned);
+ extern "C" unsigned OnlinePendingTurn(void**);
+ extern "C" int OnlineInit() {
+@@ -58,10 +59,14 @@
+     Frame f{tick++,scene,rng,digest,len ? 2u : end,{}};
+     for(int i=0;i<4;i++) if(pads[i].err==PAD_ERR_NONE) memcpy(f.input[i],pads+i,8);
+     f.end |= uint32_t(OnlineLocalEventMusic()) << 8;
++    f.end |= uint32_t(onlineRumbleMask) << 16;
+     unsigned char reply[34]{};
+     if(!transfer(&f,sizeof(f),true)) return 0;
+     if(len && (!transfer(&len,4,true) || !transfer(state,len,true))) return 0;
+-    if(!transfer(reply,sizeof(reply),false) || reply[0]>4 || !reply[0]) return 0;
++    if(!transfer(reply,sizeof(reply),false)) return 0;
++    onlineRumbleMask = reply[0] >> 4;
++    reply[0] &= 15;
++    if(reply[0]>4 || !reply[0]) return 0;
+     onlineEventMusic=reply[33];
+     for(int i=0;i<4;i++){
+         pads[i]={};

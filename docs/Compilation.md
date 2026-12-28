@@ -1,0 +1,72 @@
+# Build on Windows x64
+
+Use PowerShell 7.6, Git, Visual Studio 2022 Build Tools with Desktop development with C++, CMake, Ninja, Python 3 and the .NET 10 Desktop Runtime x64. Start from the root of this repository in a short writable path. The launcher compiler uses the Roslyn libraries supplied with PowerShell.
+
+The following commands fetch [PartyBoard](https://github.com/mariopartyrd/partyboard/tree/de89693fc3bf43a98848afa0dd3f94852097af0e). Its submodule references pin Aurora to `51797212b9283e91cc03c273854d63b2421d8490` and MusyX to `15e2d06dd0cde2ff0e22012d4e40b281b75a4c8c`. Apply each patch once in the order shown. Stop on any Git error. To check patch application in a temporary directory, run `python qa/check-patches.py partyboard` after initializing submodules.
+
+```powershell
+git clone https://github.com/mariopartyrd/partyboard.git partyboard
+git -C partyboard checkout de89693fc3bf43a98848afa0dd3f94852097af0e
+git -C partyboard submodule update --init --recursive
+git -C partyboard apply ../patches/partyboard.patch
+git -C partyboard apply ../patches/chaos.patch
+git -C partyboard apply ../patches/rumble.patch
+git -C partyboard apply ../patches/modes-ui.patch
+git -C partyboard apply --ignore-space-change ../patches/graphics.patch
+git -C partyboard apply --ignore-space-change ../patches/widescreen.patch
+git -C partyboard apply --ignore-space-change ../patches/diagnostics.patch
+git -C partyboard/extern/aurora apply ../../../patches/modes-card.patch
+git -C partyboard/extern/musyx apply ../../../patches/musyx.patch
+git -C partyboard apply --ignore-space-change ../patches/controls-audio.patch
+git -C partyboard apply --ignore-space-change ../patches/selector.patch
+git -C partyboard apply --ignore-space-change ../patches/turn-preview.patch
+git -C partyboard apply --ignore-space-change ../patches/seat-control.patch
+git -C partyboard apply --ignore-space-change ../patches/chaos-plus.patch
+git -C partyboard apply --ignore-space-change ../patches/plus-ui.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/plus-card.patch
+git -C partyboard apply --ignore-space-change ../patches/randomizer.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/random-card.patch
+git -C partyboard apply --ignore-space-change ../patches/series.patch
+git -C partyboard apply --ignore-space-change ../patches/quick.patch
+git -C partyboard apply --ignore-space-change ../patches/packs.patch
+git -C partyboard apply --ignore-space-change ../patches/europe.patch
+git -C partyboard apply --ignore-space-change ../patches/board-stats.patch
+git -C partyboard apply --ignore-space-change ../patches/bowser-sync.patch
+git -C partyboard apply --ignore-space-change ../patches/boo-sync.patch
+git -C partyboard apply --ignore-space-change ../patches/auto-wide.patch
+git -C partyboard apply --ignore-space-change ../patches/wide-panels.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/quick-card.patch
+git -C partyboard apply --ignore-space-change ../patches/quality.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/quality-aurora.patch
+git -C partyboard apply --ignore-space-change ../patches/pal-titles.patch
+git -C partyboard apply --ignore-space-change ../patches/ultrawide.patch
+git -C partyboard apply --ignore-space-change ../patches/scene-edges.patch
+git -C partyboard apply --ignore-space-change ../patches/wide-limits.patch
+git -C partyboard apply --ignore-space-change ../patches/board-balloon-shop.patch
+git -C partyboard apply --ignore-space-change ../patches/board-filter-fade.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/ultrawide-aurora.patch
+git -C partyboard apply --ignore-space-change ../patches/ultimate.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/ultimate-card.patch
+git -C partyboard apply --ignore-space-change ../patches/economy.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/economy-card.patch
+git -C partyboard apply --ignore-space-change ../patches/advanced.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/advanced-card.patch
+git -C partyboard apply --ignore-space-change ../patches/preferences.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/preferences-aurora.patch
+git -C partyboard apply --ignore-space-change ../patches/public-ui.patch
+./Build.ps1 -Configure
+./launcher/compile.ps1 -Production
+```
+
+The native install goes to `partyboard/build/install`. The launcher is in `launcher/bin`. For a custom Python installation, pass `-PythonDirectory` with the directory containing python.exe to Build.ps1.
+
+## Package and test
+
+From a new PowerShell session at the repository root, run the launcher tests and create a fresh local package.
+
+```powershell
+./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
+./windows/Package.ps1 -Version 0.1.0-preview.1 -OutputDirectory D:\Builds
+```
+
+Open MP4.exe in the staged folder. Select your own USA or Europe Rev. 0 disc. See [manifest validation](RecompLauncher.md) for ZIP checks. The Windows build has been tested from a clean source checkout with locally cached dependencies. A first build that downloads every dependency still needs verification.

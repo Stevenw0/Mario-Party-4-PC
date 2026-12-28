@@ -1,0 +1,21 @@
+--- a/src/port/party_modes.hpp
++++ b/src/port/party_modes.hpp
+@@ -13,4 +13,7 @@
+     std::string mode;
+     std::ifstream(PartyBoard_ConfigPath / "mode.txt") >> mode;
++    if (mode.size()==14 && mode[0]=='X' && mode[7]>='1' && mode[7]<='5' &&
++        mode.find_first_not_of("0123456789ABCDEF",1)==std::string::npos &&
++        std::strtoul(mode.substr(8,2).c_str(),nullptr,16)<=100) return mode;
+     if (mode == "H" || (mode.size() == 7 && mode[0] == 'P' &&
+         mode.find_first_not_of("0123456789ABCDEF", 1) == std::string::npos)) return mode;
+@@ -19,8 +22,8 @@
+ inline std::string &current() { static std::string mode = read(); return mode; }
+ inline const char *name() {
+-    return current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
++    return current()[0]=='X' ? "Chaos+" : current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
+ }
+ inline std::string mask() {
+-    return current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1);
++    return current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1,6);
+ }
+ inline bool enabled(int index) {

@@ -1,0 +1,111 @@
+--- a/extern/aurora/lib/gx/texture.cpp
++++ b/extern/aurora/lib/gx/texture.cpp
+@@ -864,3 +864,7 @@
+   }
+ }
+ } // namespace aurora::gx
++
++extern "C" uint64_t QAContentBytes() { return aurora::gx::texture_stats().contentCacheBytes; }
++extern "C" uint64_t QACopyBytes() { return aurora::gx::texture_stats().copyCacheBytes; }
++extern "C" void QATextureLimit() { aurora::gx::texture::set_content_cache_budget_for_testing(16ull*1024*1024); }
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -205,7 +205,7 @@
+ #ifdef TARGET_PC
+         ui_update();
+         aurora_end_frame();
+-        if (online || !disableFrameLimiter) {
++        if (online ? !getenv("PB_TIMING_TEST") : !disableFrameLimiter) {
+             frame_limiter();
+         }
+ #endif
+--- a/src/game/pad.c
++++ b/src/game/pad.c
+@@ -3,6 +3,20 @@
+ #include "game/pad.h"
+ #ifdef TARGET_PC
+ #include "game/object.h"
++#include "game/memory.h"
++#include <aurora/gfx.h>
++#include <stdio.h>
++#include <stdlib.h>
++extern unsigned long long QAContentBytes(void);
++extern unsigned long long QACopyBytes(void);
++extern void QATextureLimit(void);
++static int queueIndex;
++SHARED_SYM int TrialQueueId(void) {
++    const char *q = getenv("PB_QUEUE");
++    if(!q || queueIndex*3+3>strlen(q)) return 0;
++    q+=queueIndex*3;
++    return (q[0]-48)*100+(q[1]-48)*10+q[2]-48;
++}
+ #include "game/gamework_data.h"
+ #include "port/main.h"
+ int ArcadeReturned;
+@@ -222,6 +236,28 @@
+             if (omcurovl >= DLL_w01dll && omcurovl <= DLL_w06dll && GWSystem.turn) playedBoard=1;
+             u32 finished = (omcurovl == DLL_bootdll && omovlevtno == 1 && getenv("PB_MATCH")) ||
+                 (playedBoard && omcurovl == DLL_modeseldll);
++            if(getenv("PB_QUEUE")){
++                static int inGame, configured;
++                if(!configured && omcurovl==DLL_bootdll) {
++                    configured=1;
++                    if(getenv("PB_LOW_CACHE")) QATextureLimit();
++                }
++                if(omcurovl>=DLL_m401dll && omcurovl<=DLL_m463dll) inGame=omcurovl;
++                if(finished && inGame){
++                    FILE *log=fopen("rounds.csv","a");
++                    if(log){
++                        fprintf(log,"%d;%d;%d",queueIndex,TrialQueueId(),inGame);
++                        for(int h=0;h<HEAP_MAX;h++) if(HuMemHeapPtrGet(h))
++                            fprintf(log,";%zu;%zu",HuMemUsedMallocSizeGet(h),HuMemUsedMallocBlockGet(h));
++                        const AuroraStats *stats=aurora_get_stats();
++                        fprintf(log,";%u;%u;%llu;%llu\n",stats->createdPipelines,stats->queuedPipelines,QAContentBytes(),QACopyBytes());
++                        fclose(log);
++                    }
++                    queueIndex++;
++                    inGame=0;
++                }
++                if(TrialQueueId()) finished=0;
++            }
+             onlineRumbleMask = 0;
+             for (int port=0; port<4; ++port)
+                 if (RumbleBit & chanTbl[port]) onlineRumbleMask |= 1u << port;
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -163,16 +163,17 @@
+ #endif
+ #endif
+ #ifdef TARGET_PC
+-     if (omovlevtno == 0 && partyboard_settings_skipBootSequence()) {
++     extern int TrialQueueId(void);
++     if ((omovlevtno == 0 || getenv("PB_QUEUE")) && partyboard_settings_skipBootSequence()) {
+          for (i = 0; i < 4; i++) {
+              GWPlayerCfg[i].pad_idx = i;
+          }
+          BootInitForSkippedSequence();
+          if ((getenv("PB_ONLINE_PIPE") || getenv("PB_ARCADE")) && getenv("PB_MATCH") && getenv("PB_SEATS")) {
+-             int id = atoi(getenv("PB_MATCH"));
++             int id = getenv("PB_QUEUE") ? TrialQueueId() : atoi(getenv("PB_MATCH"));
+              int seats = atoi(getenv("PB_SEATS"));
+              int local = !getenv("PB_ONLINE_PIPE");
+-             if (id >= 401 && id <= (local ? 463 : 443) && id != 444 && id != 452 && id != 454 &&
++             if (id >= 401 && id <= 463 && id != 452 && id != 454 &&
+                  seats >= (local ? 1 : 2) && seats <= 4) {
+                  int type = mgInfoTbl[id-401].type;
+                  const char *chars = local ? getenv("PB_CAST") : NULL;
+@@ -203,8 +204,13 @@
+                  _SetFlag(11);
+                  for (i=0;i<4;i++) {
+                      GWPlayer[i].character = GWPlayerCfg[i].character = chars ? chars[i]-'0' : i;
++                     if (id==404 && getenv("PB_TRACE_SWAP")) {
++                         int swap = getenv("PB_TRACE_SWAP")[0] == '1';
++                         if (i == (swap ? 1 : 2)) GWPlayer[i].character = GWPlayerCfg[i].character = 7;
++                         if (i == 2 && swap) GWPlayer[i].character = GWPlayerCfg[i].character = 1;
++                     }
+                      GWPlayer[i].team = GWPlayerCfg[i].group = type==2 || id==433 ? i/2 : type==1 || type==6 || id==450 ? i!=0 : i;
+-                     GWPlayer[i].com = GWPlayerCfg[i].iscom = i >= seats;
++                     GWPlayer[i].com = GWPlayerCfg[i].iscom = i >= seats || (getenv("PB_BOTS") && (id!=459 || i));
+                      GWPlayer[i].diff = GWPlayerCfg[i].diff = diff;
+                      GWPlayer[i].port = i;
+                      if(order && mask){

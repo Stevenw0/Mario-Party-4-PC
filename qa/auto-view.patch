@@ -1,0 +1,24 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -181,4 +181,12 @@
+     }
+     PBViewWidth = width;
++    static int prevScene = -1;
++    static float prevWidth;
++    if(prevScene!=omcurovl || prevWidth!=width){
++        FILE *fp=fopen("view.csv","a");
++        if(fp){fprintf(fp,"%d;%d;%.6f\n",omcurovl,mode,width);fclose(fp);}
++        prevScene=omcurovl;
++        prevWidth=width;
++    }
+     static int lastPolicy = -1;
+     AuroraViewportPolicy policy = width > 1.0f || mode == 3 ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT;
+@@ -316,5 +324,7 @@
+ #ifdef TARGET_PC
+         PBDiagnosticScene = omcurovl;
+-        UpdateViewWidth(online);
++        // Test a local camera policy while the trial runner supplies synchronized inputs.
++        const char *localView = getenv("MP_QA_LOCAL_VIEW");
++        UpdateViewWidth(localView && localView[0] == '1' ? 0 : online);
+         aurora_begin_frame();
+ #endif

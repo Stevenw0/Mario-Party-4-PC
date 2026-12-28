@@ -1,0 +1,100 @@
+--- a/src/REL/w04Dll/mg_coin.c
++++ b/src/REL/w04Dll/mg_coin.c
+@@ -1,3 +1,6 @@
+ #include "REL/w04Dll.h"
++#ifdef TARGET_PC
++#include <stdlib.h>
++#endif
+ #include "game/audio.h"
+ #include "game/chrman.h"
+@@ -54,4 +57,27 @@
+ static s32 lbl_1_data_588 = -1;
+
++#ifdef TARGET_PC
++static int pianoOnline;
++static int pianoFrame;
++#endif
++
++static s32 PianoCue(void) {
++#ifdef TARGET_PC
++    // The local audio clock can drift or stop. Only simulation ticks open
++    // input windows online. Eight two-second rounds follow the intro.
++    if (pianoOnline) {
++        int elapsed = pianoFrame - (2 * REFRESH_RATE + REFRESH_RATE / 8);
++        int phase;
++        if (elapsed < 0) return 0;
++        if (elapsed >= 16 * REFRESH_RATE) return 40;
++        phase = elapsed % (2 * REFRESH_RATE);
++        if (phase < REFRESH_RATE / 2) return 10;
++        if (phase < 3 * REFRESH_RATE / 2) return 20;
++        return 30;
++    }
++#endif
++    return HuAudSeqMidiCtrlGet(lbl_1_data_588, 0, 1);
++}
++
+ static char *lbl_1_data_5BC[] = {
+     "pia1", "pia2", "pia3", "pia4",
+@@ -95,4 +121,8 @@
+     lbl_1_bss_324 = GWSystem.player_curr;
+     lbl_1_data_588 = -1;
++#ifdef TARGET_PC
++    pianoOnline = getenv("PB_ONLINE_PIPE") != NULL;
++    pianoFrame = -1;
++#endif
+     lbl_1_bss_2FA = 0;
+     for (i = 0; i < 7; i++) {
+@@ -199,4 +229,9 @@
+     s32 spC;
+
++#ifdef TARGET_PC
++    if (pianoOnline && pianoFrame >= 0 && pianoFrame < 19 * REFRESH_RATE) {
++        pianoFrame++;
++    }
++#endif
+     if (lbl_1_data_588 != -1) {
+         spC = HuAudSeqMidiCtrlGet(lbl_1_data_588, 0, 1);
+@@ -248,4 +283,7 @@
+         musParam.chan = 1;
+         lbl_1_data_588 = msmMusPlay(0x1D, &musParam);
++#ifdef TARGET_PC
++        pianoFrame = 0;
++#endif
+         arg0->func = fn_1_D230;
+     }
+@@ -255,5 +293,5 @@
+     s32 temp_r3;
+
+-    temp_r3 = HuAudSeqMidiCtrlGet(lbl_1_data_588, 0, 1);
++    temp_r3 = PianoCue();
+     if (temp_r3 >= 10 && temp_r3 <= 19) {
+         arg0->work[1]++;
+@@ -280,5 +318,5 @@
+         return;
+     }
+-    temp_r3 = HuAudSeqMidiCtrlGet(lbl_1_data_588, 0, 1);
++    temp_r3 = PianoCue();
+     if (temp_r3 >= 20 && temp_r3 <= 29) {
+         Hu3DModelObjPosGet(BoardModelIDGet(lbl_1_bss_14[7]), lbl_1_data_5BC[arg0->work[1]], &sp18);
+@@ -296,5 +334,6 @@
+         lbl_1_bss_31C->unk10 = frandmod((REFRESH_RATE*2)/3) + (REFRESH_RATE/6);
+         lbl_1_bss_31C->work[1] = arg0->work[1];
+-        lbl_1_bss_31C->func = fn_1_E18C;
++        // Round eight is automatic and has no corresponding button.
++        lbl_1_bss_31C->func = arg0->work[1] < 8 ? fn_1_E18C : NULL;
+     }
+ }
+@@ -501,5 +540,5 @@
+     s16 var_r30;
+
+-    var_r29 = HuAudSeqMidiCtrlGet(lbl_1_data_588, 0, 1);
++    var_r29 = PianoCue();
+     if (var_r29 >= 20 && var_r29 <= 29) {
+         var_r28 = GWPlayer[lbl_1_bss_324].port;
+@@ -536,5 +575,5 @@
+     s32 temp_r3;
+
+-    temp_r3 = HuAudSeqMidiCtrlGet(lbl_1_data_588, 0, 1);
++    temp_r3 = PianoCue();
+     if (temp_r3 >= 30 && temp_r3 <= 39) {
+         Hu3DModelObjPosGet(BoardModelIDGet(lbl_1_bss_14[7]), lbl_1_data_5BC[arg0->work[1]], &sp14);

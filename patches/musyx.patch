@@ -1,0 +1,71 @@
+diff --git a/src/musyx/runtime/hw_pc.c b/src/musyx/runtime/hw_pc.c
+index 5657330..7b89d5a 100644
+--- a/src/musyx/runtime/hw_pc.c
++++ b/src/musyx/runtime/hw_pc.c
+@@ -81,6 +81,19 @@ static inline s16 clamp16(s32 v) {
+   return (s16)v;
+ }
+ 
++/* Keep normal levels bit-exact. Round off peaks at the final output only,
++ * before the 16-bit conversion. Leave resampling and effect busses alone.
++ * The knee has unit slope and approaches full scale without wrapping. */
++static inline s16 outputSample(s32 sample) {
++  const s32 knee = 28672;
++  const s32 headroom = 32768 - knee;
++  if (sample >= -knee && sample <= knee)
++    return (s16)sample;
++  const s64 excess = (sample < 0 ? -(s64)sample : (s64)sample) - knee;
++  const s32 level = knee + (s32)(excess * headroom / (excess + headroom));
++  return (s16)(sample < 0 ? -level : level);
++}
++
+ static double sincUnit(double x) {
+   if (fabs(x) < 1e-12)
+     return 1.0;
+@@ -658,8 +671,8 @@ void salCtrlDsp(s16 *dest) {
+     u32 channels = salPCChannels();
+     for (u32 i = 0; i < cycleFrames; ++i) {
+       s16 *frame = dest + i * channels;
+-      frame[0] = clamp16(mixBufferL[i]);
+-      frame[1] = clamp16(mixBufferR[i]);
++      frame[0] = outputSample(mixBufferL[i]);
++      frame[1] = outputSample(mixBufferR[i]);
+       if (channels > 2) {
+         u32 rear = channels == 4 ? 2 : 4;
+         s32 left = mixBufferRear[0][i], right = mixBufferRear[1][i];
+@@ -668,11 +681,11 @@ void salCtrlDsp(s16 *dest) {
+         if (channels == 8) {
+           left = (s32)((s64)left * SURROUND_DOWNMIX_GAIN >> 15);
+           right = (s32)((s64)right * SURROUND_DOWNMIX_GAIN >> 15);
+-          frame[6] = clamp16(left);
+-          frame[7] = clamp16(right);
++          frame[6] = outputSample(left);
++          frame[7] = outputSample(right);
+         }
+-        frame[rear] = clamp16(left);
+-        frame[rear + 1] = clamp16(right);
++        frame[rear] = outputSample(left);
++        frame[rear + 1] = outputSample(right);
+       }
+     }
+   }
+diff --git a/src/musyx/runtime/snd3d.c b/src/musyx/runtime/snd3d.c
+index 10df854..860a7f5 100644
+--- a/src/musyx/runtime/snd3d.c
++++ b/src/musyx/runtime/snd3d.c
+@@ -784,6 +784,7 @@ static SND_VOICEID AddEmitter(SND_EMITTER *em_buffer, SND_FVECTOR *pos, SND_FVEC
+ #endif
+   em->volPush = comp;
+   em->group = groupid;
++  em->paraInfo = para;
+ #if MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 0)
+   em->room = room;
+ #endif
+@@ -832,7 +833,6 @@ static SND_VOICEID AddEmitter(SND_EMITTER *em_buffer, SND_FVECTOR *pos, SND_FVEC
+ 
+     em->prev = NULL;
+     s3dEmitterRoot = em;
+-    em->paraInfo = para;
+     em->vid = -1;
+     em->VolLevelCnt = 0;
+     em->flags |= 0x30000;

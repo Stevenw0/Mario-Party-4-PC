@@ -1,0 +1,50 @@
+--- a/lib/gamepad.cpp
++++ b/lib/gamepad.cpp
+@@ -1,4 +1,5 @@
+ #include "gamepad.hpp"
++#include <cstdio>
+ #include "device.hpp"
+ #include "internal.hpp"
+ #include "io.hpp"
+@@ -354,6 +355,14 @@
+     Log.info("Added controller '{}' (instance {}, vid {:04x}, pid {:04x}, type {})",
+              SDL_GetGamepadName(ctrl) != nullptr ? SDL_GetGamepadName(ctrl) : "unknown", instance, controller.m_vid,
+              controller.m_pid, static_cast<int>(SDL_GetGamepadType(ctrl)));
++    if (SDL_getenv("PB_VIRTUAL_RUMBLE")) {
++      if (!SDL_IsJoystickVirtual(which)) { SDL_CloseGamepad(ctrl); return -1; }
++      SDL_SetGamepadPlayerIndex(ctrl,0);
++      if (auto* f=std::fopen("qa-device.txt","a")) {
++        std::fprintf(f,"assigned %d capability %d\n",SDL_GetGamepadPlayerIndex(ctrl),controller.m_hasRumble);
++        std::fclose(f);
++      }
++    }
+     g_GameControllers[instance] = controller;
+     apply_port_preferences();
+     return instance;
+@@ -454,6 +463,26 @@
+    * as expected */
+   AURORA_ASSERT(SDL_Init(SDL_INIT_HAPTIC | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR),
+                 "Failed to initialize SDL subsystems: {}", SDL_GetError());
++  if (SDL_getenv("PB_VIRTUAL_RUMBLE")) {
++    SDL_VirtualJoystickDesc desc{};
++    SDL_INIT_INTERFACE(&desc);
++    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
++    desc.name = "QA virtual pad";
++    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
++    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
++    desc.Rumble = [](void *, Uint16 lo, Uint16 hi) -> bool {
++      if (auto* f = std::fopen("rumble-qa.txt", "a")) {
++        std::fprintf(f, "%llu %u %u\n", (unsigned long long)SDL_GetTicks(), lo, hi);
++        std::fclose(f);
++      }
++      return true;
++    };
++    auto deviceId = SDL_AttachVirtualJoystick(&desc);
++    if(auto *log=std::fopen("qa-device.txt","a")){
++      std::fprintf(log,"virtual %u\n",deviceId);
++      std::fclose(log);
++    }
++  }
+ }
+ 
+ struct MouseScrollStatus {

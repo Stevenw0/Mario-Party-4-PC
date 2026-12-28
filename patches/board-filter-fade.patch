@@ -1,0 +1,17 @@
+diff --git a/src/game/board/main.c b/src/game/board/main.c
+--- a/src/game/board/main.c
++++ b/src/game/board/main.c
+@@ -1729,6 +1729,13 @@
+     }
+     OSu8tof32(&work->color.a, &alpha);
+     alpha += work->speed;
++    // The filter is still drawn on the tick that schedules its removal.
++    // Clamp before converting to u8 so a negative fade cannot wrap to opaque.
++    if (alpha < 0.0f) {
++        alpha = 0.0f;
++    } else if (alpha > work->max_alpha) {
++        alpha = work->max_alpha;
++    }
+     OSf32tou8(&alpha, &work->color.a);
+     if(work->time > 0) {
+         work->time--;

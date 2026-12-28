@@ -1,0 +1,267 @@
+--- /dev/null
++++ b/include/game/board/quick.h
+@@ -0,0 +1,44 @@
++#ifndef MP4_QUICK_H
++#define MP4_QUICK_H
++#include <stdlib.h>
++#include <string.h>
++// Q + two decimal digits for the turn limit + pace + reserved zeroes.
++static inline int QuickParse(const char *s) {
++    if(!s || strlen(s)!=7 || s[0]!='Q' || s[1]<'0' || s[1]>'5' ||
++       s[2]<'0' || s[2]>'9' || s[3]<'0' || s[3]>'2' || strcmp(s+4,"000"))return 0;
++    int turns=10*(s[1]-'0')+(s[2]-'0');
++    return turns>=5 && turns<=50 ? turns*10+(s[3]-'0') : 0;
++}
++#ifdef _WIN32
++__declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *, char *, unsigned long);
++#endif
++static inline int QuickConfig(void) {
++    static int cfg=-1;
++    if(cfg<0){
++#ifdef _WIN32
++        char id[8];
++        cfg=GetEnvironmentVariableA("PB_MODE",id,sizeof(id))==7?QuickParse(id):0;
++#else
++        cfg=QuickParse(getenv("PB_MODE"));
++#endif
++    }
++    return cfg;
++}
++static inline int QuickTurns(int normal) { return QuickConfig()?QuickConfig()/10:normal; }
++static inline int QuickDelay(int frames,int pace) {
++    if(frames<=1 || !pace)return frames;
++    return pace==1?(frames+1)/2:(frames+3)/4;
++}
++#ifndef QUICK_TEST
++#include "game/gamework_data.h"
++#include "game/flag.h"
++static inline int QuickPace(void) {
++    return QuickConfig() && GWPartyGet() && GWSystem.board<6 && !_CheckFlag(FLAG_ID_MAKE(1,11)) ? QuickConfig()%10:0;
++}
++static inline int QuickWait(int frames){return QuickDelay(frames,QuickPace());}
++static inline int QuickText(int normal){
++    int pace=QuickPace();
++    return pace==2?0:pace && normal>1?1:normal;
++}
++#endif
++#endif
+--- a/src/REL/mentDll/main.c
++++ b/src/REL/mentDll/main.c
+@@ -5,4 +5,5 @@
+ #include "game/chrman.h"
+ #include "game/hsfex.h"
++#include "game/board/quick.h"
+ #include "game/hu3d.h"
+ #include "game/minigame_seq.h"
+@@ -4771,9 +4772,9 @@
+         lbl_1_bss_35BC[1].unk_08[var_r31] = lbl_1_bss_35BC[1].unk_1C[var_r31] = 0;
+     }
+-    lbl_1_bss_35BC[1].unk_1C[1] = 0x14;
+-    HuSprBankSet(var_r30, 0x4A, 0);
+-    HuSprBankSet(var_r30, 0x4C, 0);
+-    HuSprBankSet(var_r30, 0x4B, 2);
+-    HuSprBankSet(var_r30, 0x4D, 2);
++    lbl_1_bss_35BC[1].unk_1C[1] = QuickTurns(20);
++    HuSprBankSet(var_r30, 0x4A, QuickTurns(20) % 10);
++    HuSprBankSet(var_r30, 0x4C, QuickTurns(20) % 10);
++    HuSprBankSet(var_r30, 0x4B, QuickTurns(20) / 10);
++    HuSprBankSet(var_r30, 0x4D, QuickTurns(20) / 10);
+     HuSprGrpPosSet(var_r30, 0.0f, -500.0f);
+ }
+@@ -4836,4 +4837,5 @@
+                     break;
+                 case 1:
++                    if (QuickConfig()) break;
+                     arg1->unk_1C[1] += 5;
+                     if (arg1->unk_1C[1] > 0x32) {
+@@ -4881,4 +4883,5 @@
+                     break;
+                 case 1:
++                    if (QuickConfig()) break;
+                     arg1->unk_1C[1] -= 5;
+                     if (arg1->unk_1C[1] < 0xA) {
+@@ -5218,6 +5221,13 @@
+     var_r30 = HuSprCreate(HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MENT, 0x46)), 0x3F2, 0);
+     HuSprGrpMemberSet(var_r29, 0x49, var_r30);
+-    var_r28 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MENT, 0x45));
+-    var_r26 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MENT, 0x47));
++    // The two menu sheets contain only digits 0 through 5.
++    int fullDigits = QuickTurns(20)%10 > 5;
++    if(fullDigits){
++        var_r28 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_BOARD, 0x28));
++        var_r26 = var_r28;
++    }else{
++        var_r28 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MENT, 0x45));
++        var_r26 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MENT, 0x47));
++    }
+     for (var_r31 = 0; var_r31 < 2; var_r31++) {
+         var_r30 = HuSprCreate(var_r28, 0x3E8, 0);
+@@ -5225,4 +5235,5 @@
+         var_r30 = HuSprCreate(var_r26, 0x3F2, 0);
+         HuSprGrpMemberSet(var_r29, var_r31 + 0x4C, var_r30);
++        if(fullDigits)HuSprColorSet(var_r29,var_r31+0x4C,24,24,24);
+     }
+     var_r30 = HuSprCreate(HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MENT, 0x48)), 0x3E8, 0);
+--- a/src/game/board/main.c
++++ b/src/game/board/main.c
+@@ -1,3 +1,4 @@
+ #include "game/board/main.h"
++#include "game/board/quick.h"
+ #include "ext_math.h"
+ #include "game/board/battle.h"
+@@ -458,5 +459,5 @@
+     GWSystem.bonus_star = bonus_star;
+     GWMGListSet(mg_list);
+-    GWSystem.max_turn = max_turn;
++    GWSystem.max_turn = QuickTurns(max_turn);
+     memset(GWPlayer, 0, 4*sizeof(PlayerState));
+     GWPlayer[0].handicap = p1_handicap;
+--- a/src/game/board/window.c
++++ b/src/game/board/window.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include "game/board/chaos.h"
+ #include "game/board/window.h"
+@@ -360,9 +361,9 @@
+
+ s32 BoardWinSpeedGet(void) {
+-    return winSpeedTbl[GWMessSpeedGet()];
++    return QuickText(winSpeedTbl[GWMessSpeedGet()]);
+ }
+
+ void BoardWinSpeedSet(s32 value) {
+-    messSpeed = winSpeedTbl[value];
++    messSpeed = QuickText(winSpeedTbl[value]);
+     if (windowID != -1) {
+         HuWinMesSpeedSet(windowID, messSpeed);
+@@ -473,5 +474,5 @@
+         }
+     }
+-    delay = GWMessDelayGet();
++    delay = QuickWait(GWMessDelayGet());
+     waitnum = HuWinKeyWaitNumGet(winMess);
+     if (waitnum != 0) {
+--- a/src/game/board/com.c
++++ b/src/game/board/com.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include "game/board/com.h"
+ #include "game/gamework.h"
+@@ -212,5 +213,5 @@
+     comkey[0] = comkey[1] = comkey[2] = comkey[3] = 0;
+     port = GWPlayer[player].port;
+-    delay = GWMessDelayGet();
++    delay = QuickWait(GWMessDelayGet());
+     if (vertical == 0) {
+         dpad = PAD_BUTTON_DOWN;
+--- a/src/game/board/boo.c
++++ b/src/game/board/boo.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include "game/board/chaos.h"
+ #include "game/board/boo.h"
+@@ -390,5 +391,5 @@
+     spC[0] = spC[1] = spC[2] = spC[3] = 0;
+     temp_r30 = GWPlayer[arg0].port;
+-    temp_r29 = GWMessDelayGet();
++    temp_r29 = QuickWait(GWMessDelayGet());
+     spC[temp_r30] = 4;
+     if (arg1 != 0) {
+--- a/src/game/board/item.c
++++ b/src/game/board/item.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include "game/board/chaos.h"
+ #include "types.h"
+@@ -512,5 +513,5 @@
+             temp_r23 = GWPlayer[currItemRestore].port;
+             temp_r21 = frandmod(3);
+-            temp_r24 = GWMessDelayGet();
++            temp_r24 = QuickWait(GWMessDelayGet());
+             for (var_r25 = 0; var_r25 < temp_r21; var_r25++) {
+                 for (var_r30 = 0; var_r30 < 4; var_r30++) {
+--- a/src/game/board/shop.c
++++ b/src/game/board/shop.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include <stdio.h>
+ #include "types.h"
+@@ -1038,5 +1039,5 @@
+ #endif
+     if (GWPlayer[arg0].com) {
+-        var_r31->unk01 = GWMessDelayGet();
++        var_r31->unk01 = QuickWait(GWMessDelayGet());
+     }
+     BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_BOARD, 0x55), 0x3DE, NULL, &spC);
+--- a/src/game/board/ui.c
++++ b/src/game/board/ui.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include "types.h"
+ #include "game/board/ui.h"
+@@ -858,5 +859,5 @@
+     }
+     if (GWPlayer[arg0->unk00_bit5].com && var_r30 != 0) {
+-        arg0->unk03 = GWMessDelayGet();
++        arg0->unk03 = QuickWait(GWMessDelayGet());
+     }
+     return var_r30;
+--- a/src/game/board/basic_space.c
++++ b/src/game/board/basic_space.c
+@@ -1,2 +1,3 @@
++#include "game/board/quick.h"
+ #include "game/audio.h"
+ #include "game/board/basic_space.h"
+@@ -127,5 +128,5 @@
+         BoardPlayerCoinsAdd(player, 1);
+         HuAudFXPlay(7);
+-        HuPrcSleep(6);
++        HuPrcSleep(QuickWait(6));
+     }
+
+@@ -197,5 +198,5 @@
+         BoardPlayerCoinsAdd(player, -1);
+         HuAudFXPlay(14);
+-        HuPrcSleep(6);
++        HuPrcSleep(QuickWait(6));
+     }
+     HuAudFXPlay(15);
+--- a/src/port/party_modes.hpp
++++ b/src/port/party_modes.hpp
+@@ -1,4 +1,7 @@
+ #pragma once
+ #include "port/main.h"
++#define QUICK_TEST
++#include "game/board/quick.h"
++#undef QUICK_TEST
+ #include <cstdlib>
+ #include <cstdio>
+@@ -13,4 +16,5 @@
+     std::string mode;
+     std::ifstream(PartyBoard_ConfigPath / "mode.txt") >> mode;
++    if (QuickParse(mode.c_str())) return mode;
+     if (mode.size()==7 && mode[0]=='R' && mode[1]<='3' &&
+         mode.find_first_not_of("0123456789ABCDEF",1)==std::string::npos) return mode;
+@@ -24,8 +28,8 @@
+ inline std::string &current() { static std::string mode = read(); return mode; }
+ inline const char *name() {
+-    return current()[0]=='R' ? "Randomizer" : current()[0]=='X' ? "Chaos+" : current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
++    return current()[0]=='Q' ? "Quick Party" : current()[0]=='R' ? "Randomizer" : current()[0]=='X' ? "Chaos+" : current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
+ }
+ inline std::string mask() {
+-    return current()[0]=='R' ? "000000" : current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1,6);
++    return (current()[0]=='R' || current()[0]=='Q') ? "000000" : current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1,6);
+ }
+ inline bool enabled(int index) {
+--- a/src/REL/mstory3Dll/result.c
++++ b/src/REL/mstory3Dll/result.c
+@@ -871,5 +871,8 @@
+     fn_1_15D08(arg0->work[1], 5, 407, 37, 0, 0);
+     for (i = 0; i < 2; i++) {
+-        var_r30 = HuSprCreate(HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MSTORY3, 139), MEMORY_DEFAULT_NUM)), 500, 0);
++        // The results counter also uses a six-bank sheet for multiples of five.
++        int digits = i == 1 && lbl_1_bss_1A0C.unk08 % 10 > 5
++            ? DATA_MAKE_NUM(DATADIR_BOARD, 0x28) : DATA_MAKE_NUM(DATADIR_MSTORY3, 139);
++        var_r30 = HuSprCreate(HuSprAnimRead(HuDataReadNum(digits, MEMORY_DEFAULT_NUM)), 500, 0);
+         HuSprGrpMemberSet(arg0->work[1], i + 6, var_r30);
+     }

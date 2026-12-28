@@ -1,0 +1,90 @@
+--- a/include/aurora/aurora.h
++++ b/include/aurora/aurora.h
+@@ -88,4 +88,6 @@
+   uint32_t msaa;
+   uint16_t maxTextureAnisotropy;
++  bool overrideAnisotropy;
++  bool fxaa;
+   bool vsync;
+   bool startFullscreen;
+--- a/lib/gfx/texture.cpp
++++ b/lib/gfx/texture.cpp
+@@ -311,4 +311,9 @@
+   float maxLod = texObj.max_lod();
+   u16 maxAnisotropy = wgpu_aniso(texObj.max_aniso());
++  // Keep the original point sampling for UI, pixel art and unfiltered copies.
++  if (g_config.overrideAnisotropy && minFilter == wgpu::FilterMode::Linear &&
++      magFilter == wgpu::FilterMode::Linear && maxLod > minLod) {
++    maxAnisotropy = webgpu::g_graphicsConfig.textureAnisotropy;
++  }
+   if (ref && ref->isReplacement) {
+     minLod = 0.f;
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -90,4 +90,5 @@
+ struct ResampleUniformBlock {
+   uint32_t samplerMode = 0;
++  uint32_t fxaa = 0;
+   float frameWidth = 0.f;
+   float frameHeight = 0.f;
+@@ -97,4 +98,5 @@
+ struct Uniforms {
+     sampler_mode: u32,
++    fxaa: u32,
+     frame_width: f32,
+     frame_height: f32,
+@@ -178,4 +180,33 @@
+ // END AREA SAMPLER REGION
+
++fn edge_luma(rgb: vec3<f32>) -> f32 {
++    return dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
++}
++
++fn edge_sample(uv: vec2<f32>) -> vec3<f32> {
++    return textureSampleLevel(t, s, uv, 0.0).rgb;
++}
++
++// FXAA on the scene before compositing the launcher and diagnostics.
++fn filter_edge(uv: vec2<f32>, center: vec3<f32>) -> vec3<f32> {
++    let pixel = 1.0 / vec2<f32>(textureDimensions(t));
++    let nw = edge_luma(edge_sample(uv - pixel));
++    let ne = edge_luma(edge_sample(uv + vec2<f32>(pixel.x, -pixel.y)));
++    let sw = edge_luma(edge_sample(uv + vec2<f32>(-pixel.x, pixel.y)));
++    let se = edge_luma(edge_sample(uv + pixel));
++    let mid = edge_luma(center);
++    let lo = min(mid, min(min(nw, ne), min(sw, se)));
++    let hi = max(mid, max(max(nw, ne), max(sw, se)));
++    if (hi - lo < max(0.03125, hi * 0.125)) { return center; }
++    let gradient = vec2<f32>(sw + se - nw - ne, nw + sw - ne - se);
++    let bias = max((nw + ne + sw + se) * 0.03125, 0.0078125);
++    let dir = clamp(gradient / (min(abs(gradient.x), abs(gradient.y)) + bias),
++                    vec2<f32>(-8.0), vec2<f32>(8.0)) * pixel;
++    let inner = 0.5 * (edge_sample(uv - dir / 6.0) + edge_sample(uv + dir / 6.0));
++    let outer = 0.5 * inner + 0.25 * (edge_sample(uv - dir * 0.5) + edge_sample(uv + dir * 0.5));
++    let luma = edge_luma(outer);
++    return select(outer, inner, luma < lo || luma > hi);
++}
++
+ @fragment
+ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+@@ -183,4 +214,7 @@
+     if (uniforms.sampler_mode == 1u) {
+         color = sample_area(in.position);
++    }
++    if (uniforms.fxaa != 0u) {
++        return vec4(filter_edge(in.uv, color.rgb), 1.0);
+     }
+     return vec4(color.rgb, 1.0);
+@@ -675,4 +709,5 @@
+   const ResampleUniformBlock uniform{
+       .samplerMode = sampler_mode(g_Resampler),
++      .fxaa = g_config.fxaa ? 1u : 0u,
+       .frameWidth = static_cast<float>(width),
+       .frameHeight = static_cast<float>(height),
+@@ -1086,4 +1121,6 @@
+   };
+   create_copy_pipeline();
++  Log.info("Presentation FXAA {} MSAA {}x anisotropy {}x override {}", g_config.fxaa,
++           g_config.msaa, g_config.maxTextureAnisotropy, g_config.overrideAnisotropy);
+   create_resample_pipeline();
+   gpu_prof::initialize();

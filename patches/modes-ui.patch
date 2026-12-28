@@ -1,0 +1,154 @@
+--- /dev/null
++++ b/src/port/party_modes.hpp
+@@ -0,0 +1,48 @@
++#pragma once
++#include "port/main.h"
++#include <cstdlib>
++#include <cstdio>
++#include <fstream>
++#include <string>
++
++namespace party_modes {
++inline bool external() { return std::getenv("PB_RULES") != nullptr; }
++inline bool editable() { return !external() && !PartyBoard_IsGameLaunched; }
++inline std::string read() {
++    if (const char *id = std::getenv("PB_MODE")) return id;
++    std::string mode;
++    std::ifstream(PartyBoard_ConfigPath / "mode.txt") >> mode;
++    if (mode == "H" || (mode.size() == 7 && mode[0] == 'P' &&
++        mode.find_first_not_of("0123456789ABCDEF", 1) == std::string::npos)) return mode;
++    return "C";
++}
++inline std::string &current() { static std::string mode = read(); return mode; }
++inline const char *name() {
++    return current() == "H" ? "Chaos" : current() == "C" ? "Classic" : "Custom";
++}
++inline std::string mask() {
++    return current() == "H" ? "FFFFFF" : current() == "C" ? "000000" : current().substr(1);
++}
++inline bool enabled(int index) {
++    return (std::strtoul(mask().c_str(), nullptr, 16) >> index) & 1;
++}
++inline void toggle(int index) {
++    if (!editable()) return;
++    char value[8];
++    std::snprintf(value, sizeof(value), "P%06X",
++        (unsigned)std::strtoul(mask().c_str(), nullptr, 16) ^ (1u << index));
++    current() = value;
++}
++inline void apply() {
++    if (external()) return;
++    std::ofstream(PartyBoard_ConfigPath / "mode.txt") << current();
++#ifdef _WIN32
++    _putenv_s("PB_MODE", current().c_str());
++    _putenv_s("PB_RULES", mask().c_str());
++#else
++    setenv("PB_MODE", current().c_str(), 1);
++    setenv("PB_RULES", mask().c_str(), 1);
++#endif
++}
++}
++
+--- a/src/port/portmain.cpp
++++ b/src/port/portmain.cpp
+@@ -9,6 +9,7 @@
+ #include "ui/menu_bar.hpp"
+ #include "ui/overlay.hpp"
+ #include "ui/prelaunch.hpp"
++#include "party_modes.hpp"
+ #include "ui/preset.hpp"
+ 
+ #include <SDL3/SDL_filesystem.h>
+@@ -498,7 +499,7 @@
+         partyboard::config::Save();
+     }
+ 
+-    if (!partyboard::getSettings().backend.skipPreLaunchUI) {
++    if (!party_modes::external() || !partyboard::getSettings().backend.skipPreLaunchUI) {
+         partyboard::ui::push_document(std::make_unique<partyboard::ui::Prelaunch>(), true);
+ 
+         // pre game launch ui main loop
+@@ -514,7 +515,8 @@
+         }
+     }
+ 
+-     std::string dvd_path = partyboard::getSettings().backend.isoPath;
++    party_modes::apply();
++    std::string dvd_path = partyboard::getSettings().backend.isoPath;
+ 
+     if (dvd_path.empty()) {
+         PartyBoardMainLog.error("No DVD image specified, unable to boot!");
+--- a/src/port/ui/prelaunch.cpp
++++ b/src/port/ui/prelaunch.cpp
+@@ -10,6 +10,7 @@
+ #include "modal.hpp"
+ #include "preset.hpp"
+ #include "settings.hpp"
++#include "../party_modes.hpp"
+ #include "partyboard_version.h"
+ 
+ #include <SDL3/SDL_dialog.h>
+@@ -644,6 +645,14 @@
+         });
+         apply_intro_animation(mMenuButtons.back()->root(), "delay-1");
+ 
++        if (party_modes::editable()) {
++            mMenuButtons.push_back(std::make_unique<Button>(menuList, party_modes::name()));
++            mMenuButtons.back()->on_pressed([this] {
++                auto &mode = party_modes::current();
++                mode = mode == "C" ? "H" : mode == "H" ? "PFFFFFF" : "C";
++                mMenuButtons[1]->set_text(party_modes::name());
++            });
++        }
+         mMenuButtons.push_back(std::make_unique<Button>(menuList, "Settings"));
+         mMenuButtons.back()->on_pressed([this] {
+             mRestartSuppressed = false;
+@@ -755,6 +764,7 @@
+     }
+ 
+     if (!mMenuButtons.empty()) {
++        if (mMenuButtons.size() == 4) mMenuButtons[1]->set_text(party_modes::name());
+         mMenuButtons[0]->set_text(activeDiscLoaded ? "Play" : "Select Disc Image");
+     }
+ 
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -2,6 +2,7 @@
+ #include "../display.hpp"
+ 
+ #include "settings.hpp"
++#include "../party_modes.hpp"
+ 
+ #include "aurora/gfx.h"
+ #include "bool_button.hpp"
+@@ -394,6 +395,30 @@
+                 });
+         });
+     }
++
++    add_tab("Rules", [this](Rml::Element *content) {
++        auto &left = add_child<Pane>(content, Pane::Type::Controlled);
++        auto &right = add_child<Pane>(content, Pane::Type::Uncontrolled);
++        static const char *labels[] = {
++            "Crystal Ball target", "Boo House target", "Boo theft type",
++            "Hammer target", "Hammer size", "Swap Card", "Warp Pipe", "Warp Space",
++            "Mushroom box", "Item Bag", "Fair roulette", "Bonus exit",
++            "Ghost train", "Big Boo theft", "Teacups", "Rocket route",
++            "Statue wish", "Banana", "Dolphin dock", "Fire statue", "Bridges",
++            "Battle game", "Fortune", "Last five turns"
++        };
++        for (int i = 0; i < 24; ++i) {
++            left.register_control(left.add_select_button({
++                .key = labels[i],
++                .getValue = [i] { return std::string(party_modes::enabled(i) ? "Chaos" : "Classic"); },
++                .isModified = [i] { return party_modes::enabled(i); },
++            }).on_pressed([i] { party_modes::toggle(i); }), right, [](Pane &pane) {
++                pane.add_rml(party_modes::editable()
++                    ? "Select to toggle this rule. Changes create a Custom game."
++                    : "Rules are locked for this session. Choose them before launch.");
++            });
++        }
++    });
+ 
+     add_tab("Video", [this](Rml::Element *content) {
+         auto &leftPane = add_child<Pane>(content, Pane::Type::Controlled);

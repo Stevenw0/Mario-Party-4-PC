@@ -1,0 +1,106 @@
+diff --git a/src/game/board/shop.c b/src/game/board/shop.c
+--- a/src/game/board/shop.c
++++ b/src/game/board/shop.c
+@@ -1,5 +1,7 @@
+ #include "game/board/quick.h"
+ #include <stdio.h>
++#include <string.h>
++#include "game/window.h"
+ #include "types.h"
+ #include "game/board/shop.h"
+ #include "game/audio.h"
+@@ -304,15 +306,27 @@
+         for (i = 0; i < 5; i++) {
+             var_r30 = MAKE_MESSID(15, activeItemTbl[i]);
+             var_r30 += 0x16;
+-            if(MixEnabled(MIX_PRICE)){
+-                // Original messages include fixed prices. Keep the text alive through BoardWinWait.
+-                static const char *names[]={"Mini Mushroom","Mega Mushroom","Super Mini","Super Mega","Mini-Mega Hammer",
+-                    "Warp Pipe","Swap Card","Sparky Sticker","Gaddlight","Chomp Call","Bowser Suit","Boo Crystal Ball","Magic Lamp","Item Bag"};
+-                static char lines[5][40];
+-                int id=activeItemTbl[i];
+-                snprintf(lines[i],sizeof lines[i],"%s  %d coins",names[id],itemPriceTbl[id]);
+-                BOARD_WIN_INSERT_MES_SET_PTR((uintptr_t)lines[i],i);
+-            } else BoardWinInsertMesSet(var_r30,i);
++            if (MixEnabled(MIX_PRICE)) {
++                // Preserve the disc's name, tabs, colour codes and coin icon.
++                // Inserted buffers must survive until the shop window closes.
++                static char lines[5][64];
++                const char *line = MessData_MesPtrGet(messDataPtr, var_r30);
++                size_t len = line ? strlen(line) : 0;
++                size_t prefix = len;
++                while (prefix && line[prefix-1] >= '0' && line[prefix-1] <= '9') {
++                    --prefix;
++                }
++                int price = itemPriceTbl[activeItemTbl[i]];
++                if (prefix && prefix < len && prefix + 4 <= sizeof lines[i]) {
++                    memcpy(lines[i], line, prefix);
++                    snprintf(lines[i] + prefix, sizeof lines[i] - prefix, "%d", price);
++                } else {
++                    snprintf(lines[i], sizeof lines[i], "%d", price);
++                }
++                BOARD_WIN_INSERT_MES_SET_PTR((uintptr_t)lines[i], i);
++            } else {
++                BoardWinInsertMesSet(var_r30, i);
++            }
+             var_r29 = itemPriceTbl[activeItemTbl[i]];
+             if (var_r29 > BoardPlayerCoinsGet(shopPlayer)) {
+                 BoardWinChoiceDisable(i);
+diff --git a/src/game/board/space.c b/src/game/board/space.c
+--- a/src/game/board/space.c
++++ b/src/game/board/space.c
+@@ -843,6 +843,9 @@
+     BoardCameraPosGet(&pos);
+     BoardCameraTargetGet(&target);
+     MTXPerspective(proj, camera->fov, camera->aspect, camera->nnear, camera->ffar);
++    // Board spaces bypass the main 3D camera setup. Match its projection.
++    extern float PBViewWidth;
++    proj[0][0] /= PBViewWidth;
+     GXSetProjection(proj, GX_PERSPECTIVE);
+     MTXLookAt(lookat, &pos, &camera->up, &target);
+     GXSetViewport(camera->viewport_x, camera->viewport_y, camera->viewport_w, camera->viewport_h, camera->viewport_near, camera->viewport_far);
+diff --git a/src/game/hsfdraw.c b/src/game/hsfdraw.c
+--- a/src/game/hsfdraw.c
++++ b/src/game/hsfdraw.c
+@@ -468,6 +468,8 @@
+     case DLL_m420dll:
+         return !strcmp(name, "grid111") || !strcmp(name, "Bwater") || !strcmp(name, "sphere1") ||
+                !strcmp(name, "obj10") || !strcmp(name, "obj18");
++    case DLL_m421dll:
++        return !strcmp(name, "grid1");
+     case DLL_m424dll:
+         return !strncmp(name, "grid", 4) || !strncmp(name, "cube", 4);
+     case DLL_m434dll:
+@@ -491,6 +493,7 @@
+     for (int i = 0; i < 4; ++i) {
+         copy[0][i] *= span;
+         if (omcurovl == DLL_m412dll) copy[1][i] *= 1.12f;
++        if (omcurovl == DLL_m421dll) copy[1][i] *= 1.16f;
+     }
+     GXLoadPosMtxImm(copy, GX_PNMTX0);
+     // Snow must still occlude the low sky behind the rink at the bottom corners.
+diff --git a/src/game/main.c b/src/game/main.c
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -170,6 +170,7 @@
+     switch (scene) {
+     case DLL_m411dll:
+     case DLL_m414dll:
++    case DLL_m421dll:
+     case DLL_m439dll:
+     case DLL_m455dll:
+     case DLL_m456dll:
+diff --git a/src/REL/m421Dll/player.c b/src/REL/m421Dll/player.c
+--- a/src/REL/m421Dll/player.c
++++ b/src/REL/m421Dll/player.c
+@@ -1767,7 +1767,9 @@
+     GXInitTexObjLOD(&sp8, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+     GXLoadTexObj(&sp8, GX_TEXMAP0);
+     GXSetNumTexGens(1);
+-    C_MTXLightPerspective(spB8, 41.5f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++    // Match the camera when projecting the captured arena onto the balloons.
++    SHARED_SYM extern float PBViewWidth;
++    C_MTXLightPerspective(spB8, 41.5f, 1.2f * PBViewWidth, 0.5f, -0.5f, 0.5f, 0.5f);
+     MTXConcat(spB8, Hu3DCameraMtx, spB8);
+     MTXInverse(Hu3DCameraMtx, sp58);
+     MTXConcat(sp58, sp88, sp118);

@@ -1,0 +1,473 @@
+--- /dev/null
++++ b/include/game/pb_view.h
+@@ -0,0 +1,9 @@
++#pragma once
++#ifdef TARGET_PC
++// Presentation flags. Logical camera and sprite coordinates stay in game units.
++#define PB_SPR_FRAME 0x200
++#define PB_SPR_LEFT 0x400
++#define PB_SPR_RIGHT 0x800
++#define PB_MODEL_SAFE 0x2000000
++#define PB_MODEL_BACKDROP 0x1000000
++#endif
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -80,5 +80,16 @@
+ // Only widen scenes where extending the camera preserves the playable area.
+ // The board overlays also contain the turn HUD and event dialogue.
+-static int AutoWideScene(int scene) {
++static int AutoWideScene(int scene, int online) {
++    // A longer view of a course or maze can disclose the next turn or hazard.
++    if (online) {
++        switch (scene) {
++        case DLL_m404dll:
++        case DLL_m406dll:
++        case DLL_m429dll:
++        case DLL_m439dll:
++        case DLL_m450dll:
++            return 0;
++        }
++    }
+     switch (scene) {
+     case DLL_w01dll:
+@@ -88,34 +99,62 @@
+     case DLL_w05dll:
+     case DLL_w06dll:
++    case DLL_m401dll:
+     case DLL_m402dll:
+     case DLL_m403dll:
++    case DLL_m404dll:
+     case DLL_m405dll:
++    case DLL_m406dll:
++    case DLL_m407dll:
++    case DLL_m408dll:
++    case DLL_m409dll:
+     case DLL_m410dll:
++    case DLL_m411dll:
++    case DLL_m412dll:
+     case DLL_m413dll:
++    case DLL_m414dll:
++    case DLL_m415dll:
+     case DLL_m416dll:
+     case DLL_m417dll:
+     case DLL_m418dll:
+     case DLL_m419dll:
++    case DLL_m420dll:
+     case DLL_m421dll:
++    case DLL_m422dll:
++    case DLL_m423dll:
++    case DLL_m424dll:
+     case DLL_m425dll:
+     case DLL_m426dll:
++    case DLL_m427dll:
+     case DLL_m428dll:
++    case DLL_m429dll:
++    case DLL_m430dll:
+     case DLL_m431dll:
++    case DLL_m432dll:
++    case DLL_m433dll:
++    case DLL_m434dll:
+     case DLL_m435dll:
+     case DLL_m436dll:
+     case DLL_m437dll:
+     case DLL_m438dll:
++    case DLL_m439dll:
+     case DLL_m440dll:
+     case DLL_m441dll:
+     case DLL_m442dll:
++    case DLL_m443dll:
+     case DLL_m445dll:
++    case DLL_m446dll:
+     case DLL_m447dll:
+     case DLL_m448dll:
++    case DLL_m449dll:
++    case DLL_m450dll:
++    case DLL_m451dll:
+     case DLL_m453dll:
+     case DLL_m455dll:
+     case DLL_m456dll:
+     case DLL_m457dll:
++    case DLL_m458dll:
+     case DLL_m459dll:
+     case DLL_m460dll:
++    case DLL_m461dll:
+     case DLL_m462dll:
+     case DLL_m463dll:
+@@ -128,5 +167,5 @@
+ static void UpdateViewWidth(int online) {
+     const int mode = partyboard_wide_mode();
+-    const int supported = AutoWideScene(omcurovl);
++    const int supported = AutoWideScene(omcurovl, online);
+     const int force = mode == 2 && !online;
+     float width = 1.0f;
+--- a/src/game/hsfman.c
++++ b/src/game/hsfman.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "game/hu3d.h"
+ #include "game/ClusterExec.h"
+@@ -299,4 +300,11 @@
+                                         MTXConcat(Hu3DCameraMtx, sp40, sp10);
+                                         MTXConcat(sp10, data->mtx, sp10);
++#ifdef TARGET_PC
++                                        // Expand only flat scenery, never the collision model.
++                                        if (data->attr & PB_MODEL_BACKDROP) {
++                                            extern float PBViewWidth;
++                                            for (int col = 0; col < 4; col++) sp10[0][col] *= PBViewWidth;
++                                        }
++#endif
+                                         Hu3DDraw(data, sp10, &data->scale);
+                                     }
+--- a/src/game/sprput.c
++++ b/src/game/sprput.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "dolphin/gx.h"
+ #include "dolphin/mtx.h"
+@@ -68,5 +69,7 @@
+     // Slides and score panels parked outside the 4:3 canvas must stay hidden.
+     extern float PBViewWidth;
+-    if (PBViewWidth > 1.0f && !(sprite->attr & HUSPR_ATTR_FUNC)) {
++    const int anchor = (sprite->attr & PB_SPR_LEFT) ? -1 : (sprite->attr & PB_SPR_RIGHT) ? 1 : 0;
++    const float shift = anchor * HU_DISP_CENTERX * 0.5f * (PBViewWidth - 1.0f);
++    if (PBViewWidth > 1.0f && !(sprite->attr & (HUSPR_ATTR_FUNC | PB_SPR_FRAME)) && !anchor) {
+         const float left = (sprite->scissorX - HU_FB_CENTERX) / PBViewWidth;
+         const float right = left + sprite->scissorW / PBViewWidth;
+@@ -141,4 +144,17 @@
+         mtxTransCat(modelview, sprite->pos.x, sprite->pos.y, 0);
+         MTXConcat(*sprite->groupMtx, modelview, modelview);
++#ifdef TARGET_PC
++        if (PBViewWidth > 1.0f) {
++            // Animated camera borders track the entire viewport. Scores keep their
++            // original size and follow the center of the corresponding half.
++            if (sprite->attr & PB_SPR_FRAME) {
++                modelview[0][0] *= PBViewWidth;
++                modelview[0][1] *= PBViewWidth;
++                modelview[0][3] = HU_DISP_CENTERX + (modelview[0][3] - HU_DISP_CENTERX) * PBViewWidth;
++            } else {
++                modelview[0][3] += shift;
++            }
++        }
++#endif
+         GXLoadPosMtxImm(modelview, GX_PNMTX0);
+         for(i=pat->layerNum-1; i>=0; i--) {
+--- a/src/REL/m429Dll/main.c
++++ b/src/REL/m429Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "REL/executor.h"
+ #include "game/chrman.h"
+@@ -2128,4 +2129,7 @@
+     temp_r31->unkB0 = espEntry(lbl_1_data_12D0[temp_r31->unk110], 134, 0);
+     espDrawNoSet(temp_r31->unkB0, 0);
++#ifdef TARGET_PC
++    espAttrSet(temp_r31->unkB0, PB_SPR_FRAME);
++#endif
+     lbl_1_bss_130[temp_r31->unk110].unk0 = temp_r31->unkB0;
+     espDispOff(temp_r31->unkB0);
+--- a/src/REL/m414Dll/main.c
++++ b/src/REL/m414Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "ext_math.h"
+ #include "game/audio.h"
+@@ -750,4 +751,9 @@
+         HuSprGrpPosSet(var_r31->unk_2E, lbl_1_data_A4[var_r31->unk_44], lbl_1_data_B4[var_r31->unk_44]);
+         HuSprGrpScaleSet(var_r31->unk_2E, 0.0f, 0.0f);
++#ifdef TARGET_PC
++        for (int member = 0; member < 8; member++) {
++            HuSprAttrSet(var_r31->unk_2E, member, (var_r31->unk_44 & 1) ? PB_SPR_RIGHT : PB_SPR_LEFT);
++        }
++#endif
+         var_f31 = 0.0f;
+         if (!var_r28) {
+--- a/src/REL/m432Dll/main.c
++++ b/src/REL/m432Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "REL/executor.h"
+ #include "game/chrman.h"
+@@ -3086,4 +3087,7 @@
+         var_r31->unk_118[var_r29] = espEntry(lbl_1_data_288[var_r29], 0, 0);
+         espDrawNoSet(var_r31->unk_118[var_r29], 0);
++#ifdef TARGET_PC
++        espAttrSet(var_r31->unk_118[var_r29], (var_r31->unk_184 >> 1) ? PB_SPR_RIGHT : PB_SPR_LEFT);
++#endif
+         espDispOff(var_r31->unk_118[var_r29]);
+         espAttrSet(var_r31->unk_118[var_r29], HUSPR_ATTR_NOANIM);
+--- a/src/REL/m409Dll/main.c
++++ b/src/REL/m409Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "REL/m409Dll.h"
+
+@@ -550,4 +551,9 @@
+     Hu3DModelAttrSet(object->model[6], HU3D_ATTR_ZWRITE_OFF);
+     Hu3DModelScaleSet(object->model[6], 1.1f, 1.0f, 1.0f);
++#ifdef TARGET_PC
++    Hu3DModelAttrSet(object->model[2], PB_MODEL_BACKDROP);
++    Hu3DModelAttrSet(object->model[3], PB_MODEL_BACKDROP);
++    Hu3DModelAttrSet(object->model[6], PB_MODEL_BACKDROP);
++#endif
+     Hu3DModelRotSet(object->model[6], 0.2f * lbl_1_data_4C->rot.x, 0.85f * lbl_1_data_4C->rot.y, 0.0f);
+     Hu3DModelLayerSet(object->model[6], 1);
+--- a/src/REL/m411Dll/main.c
++++ b/src/REL/m411Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "REL/executor.h"
+ #include "game/audio.h"
+@@ -828,4 +829,7 @@
+         temp_r31->unk0C = HuSprGrpCreate(1);
+         HuSprGrpMemberSet(temp_r31->unk0C, 0, temp_r25);
++#ifdef TARGET_PC
++        HuSprAttrSet(temp_r31->unk0C, 0, (temp_r31->unk34 & 1) ? PB_SPR_RIGHT : PB_SPR_LEFT);
++#endif
+         HuSprAttrSet(temp_r31->unk0C, 0, 7);
+         temp_r31->unk08 = CharModelCreate(lbl_1_data_240[GWPlayerCfg[i].character], 2);
+--- a/src/REL/m443Dll/player.c
++++ b/src/REL/m443Dll/player.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "ext_math.h"
+ #include "game/audio.h"
+@@ -1027,4 +1028,9 @@
+             else {
+                 espDispOn(temp_r31->unk14[var_r30]);
++#ifdef TARGET_PC
++                espAttrReset(temp_r31->unk14[var_r30], PB_SPR_LEFT | PB_SPR_RIGHT);
++                if (temp_r29->unk104->unk_4C == 320.0f && temp_r29->unk104->unk_40 == 1.0f)
++                    espAttrSet(temp_r31->unk14[var_r30], temp_r29->unk104->unk_44 > 320.0f ? PB_SPR_RIGHT : PB_SPR_LEFT);
++#endif
+                 espPosSet(temp_r31->unk14[var_r30], 0.9f * (temp_r29->unk104->unk_44 + temp_r31->unkC.x + lbl_1_data_488[var_r30][0]),
+                     temp_r29->unk104->unk_48 + temp_r31->unkC.y + lbl_1_data_488[var_r30][1]);
+--- a/src/REL/m401Dll/main.c
++++ b/src/REL/m401Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "game/chrman.h"
+ #include "game/disp.h"
+@@ -1075,4 +1076,7 @@
+     temp_r31->unk86 = lbl_2_data_4[temp_r27];
+     object->model[0] = CharModelCreate(temp_r31->unk86, 4);
++#ifdef TARGET_PC
++    Hu3DModelAttrSet(object->model[0], PB_MODEL_SAFE);
++#endif
+     if (temp_r29 == 0) {
+         object->model[2] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M401, 0x25));
+@@ -2077,4 +2081,7 @@
+     temp_r31->unk28 = 0;
+     object->model[0] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M401, 0x0B));
++#ifdef TARGET_PC
++    Hu3DModelAttrSet(object->model[0], PB_MODEL_SAFE);
++#endif
+     Hu3DModelClusterAttrSet(object->model[0], 0, 0xC0000001);
+     Hu3DModelAttrSet(object->model[0], HU3D_ATTR_DISPOFF);
+@@ -2336,4 +2343,7 @@
+     temp_r31->unk24.y = 100;
+     object->model[0] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M401, 0x0D));
++#ifdef TARGET_PC
++    Hu3DModelAttrSet(object->model[0], PB_MODEL_SAFE);
++#endif
+     object->motion[0] = Hu3DJointMotionFile(object->model[0], DATA_MAKE_NUM(DATADIR_M401, 0x10));
+     Hu3DMotionSet(object->model[0], object->motion[0]);
+@@ -2404,4 +2414,7 @@
+ {
+     object->model[0] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M401, 0x18));
++#ifdef TARGET_PC
++    Hu3DModelAttrSet(object->model[0], PB_MODEL_SAFE);
++#endif
+     object->motion[0] = Hu3DJointMotionFile(object->model[0], DATA_MAKE_NUM(DATADIR_M401, 0x19));
+     object->motion[1] = Hu3DJointMotionFile(object->model[0], DATA_MAKE_NUM(DATADIR_M401, 0x1A));
+@@ -2503,4 +2516,7 @@
+         lbl_2_bss_E4[temp_r29] = temp_r31;
+         temp_r31->model[0] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M401, 0x1B));
++#ifdef TARGET_PC
++        Hu3DModelAttrSet(temp_r31->model[0], PB_MODEL_SAFE);
++#endif
+         for (temp_r30 = 0; temp_r30 < 2; temp_r30++) {
+             temp_r31->motion[temp_r30] = Hu3DJointMotionFile(temp_r31->model[0], lbl_2_data_42C[temp_r30]);
+--- a/src/REL/m458Dll/main.c
++++ b/src/REL/m458Dll/main.c
+@@ -1,2 +1,3 @@
++#include "game/pb_view.h"
+ #include "ext_math.h"
+ #include "game/audio.h"
+@@ -1448,4 +1449,7 @@
+     Hu3DModelLayerSet(object->model[0], 1);
+     CharModelLayerSetAll2(1);
++#ifdef TARGET_PC
++    Hu3DModelAttrSet(object->model[0], PB_MODEL_SAFE);
++#endif
+     object->func = fn_1_4C8;
+ }
+--- a/src/game/hsfdraw.c
++++ b/src/game/hsfdraw.c
+@@ -453,4 +453,58 @@
+ }
+
++#ifdef TARGET_PC
++#include "game/object.h"
++#include "game/pb_view.h"
++extern float PBViewWidth;
++
++// Reuse only set dressing at the far plane to cover gaps past the original
++// scenery. Existing depth wins, including the playable surface and its shadows.
++static int ExtendSet(const char *name) {
++    if (!name) return 0;
++    switch (omcurovl) {
++    case DLL_m412dll:
++        return !strcmp(name, "snow1") || !strcmp(name, "snow2");
++    case DLL_m420dll:
++        return !strcmp(name, "grid111") || !strcmp(name, "Bwater") || !strcmp(name, "sphere1") ||
++               !strcmp(name, "obj10") || !strcmp(name, "obj18");
++    case DLL_m424dll:
++        return !strncmp(name, "grid", 4) || !strncmp(name, "cube", 4);
++    case DLL_m434dll:
++        return !strcmp(name, "bg") || !strcmp(name, "sora3") || !strcmp(name, "kusamura") || !strncmp(name, "kabe", 4);
++    default:
++        return 0;
++    }
++}
++
++static void DrawSceneryEdge(HU3DDRAWOBJ *obj, void *list, u32 size) {
++    if (PBViewWidth <= 1.0f || shadowModelDrawF || !ExtendSet(obj->object->name)) return;
++    HU3DCAMERA *cam = &Hu3DCamera[Hu3DCameraNo];
++    if (cam->viewportW != HU_FB_WIDTH || cam->viewportH != HU_FB_HEIGHT ||
++        cam->scissorW != HU_FB_WIDTH || cam->scissorH != HU_FB_HEIGHT) return;
++    Mtx copy;
++    MTXCopy(obj->matrix, copy);
++    float span = PBViewWidth;
++    if (omcurovl == DLL_m424dll) span *= 1.35f;
++    if (omcurovl == DLL_m434dll) span *= 1.04f;
++    if (omcurovl == DLL_m412dll) span *= 1.28f;
++    for (int i = 0; i < 4; ++i) {
++        copy[0][i] *= span;
++        if (omcurovl == DLL_m412dll) copy[1][i] *= 1.12f;
++    }
++    GXLoadPosMtxImm(copy, GX_PNMTX0);
++    // Snow must still occlude the low sky behind the rink at the bottom corners.
++    float nearEdge = omcurovl == DLL_m412dll ? 0.12f : 0.999f;
++    GXSetViewport(0, 0, HU_FB_WIDTH, HU_FB_HEIGHT, nearEdge, 1.0f);
++    int edge = (int)(HU_FB_CENTERX * (1.0f - 1.0f / PBViewWidth) + 0.5f);
++    GXSetScissor(0, 0, edge, HU_FB_HEIGHT);
++    GXCallDisplayList(list, size);
++    GXSetScissor(HU_FB_WIDTH - edge, 0, edge, HU_FB_HEIGHT);
++    GXCallDisplayList(list, size);
++    GXSetScissor(cam->scissorX, cam->scissorY, cam->scissorW, cam->scissorH);
++    GXSetViewport(cam->viewportX, cam->viewportY, cam->viewportW, cam->viewportH, cam->viewportNear, cam->viewportFar);
++    GXLoadPosMtxImm(obj->matrix, GX_PNMTX0);
++}
++#endif
++
+ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
+     GXColor tempColor;
+@@ -749,4 +803,7 @@
+         GXCallDisplayList(displayListPtr, DrawData[drawCnt].dlSize);
+     }
++#ifdef TARGET_PC
++    DrawSceneryEdge(hsfDrawObject, displayListPtr, DrawData[drawCnt].dlSize);
++#endif
+     drawCnt++;
+ }
+@@ -2243,4 +2300,41 @@
+ }
+
++#ifdef TARGET_PC
++static int LoadViewMatrix(HU3DDRAWOBJ *obj) {
++    if (!shadowModelDrawF && PBViewWidth > 1.0f) {
++        const char *name = obj->object->name;
++        int puzzleWall = omcurovl == DLL_m451dll && name && !strncmp(name, "wall", 4);
++        // Rear walls and seating only. Keep the goal and the playing lines in world space.
++        int stands = omcurovl == DLL_m423dll && name &&
++            (!strcmp(name, "grid2") || !strcmp(name, "grid5") || !strcmp(name, "cube13") ||
++             !strcmp(name, "bmerge10") || !strcmp(name, "bmerge12"));
++        if (puzzleWall || stands) {
++            Mtx copy;
++            MTXCopy(obj->matrix, copy);
++            for (int i = 0; i < 4; ++i) copy[0][i] *= PBViewWidth;
++            GXLoadPosMtxImm(copy, GX_PNMTX0);
++            return 0;
++        }
++        // Keep staged actors and incoming hazards within the original field.
++        if (obj->model->attr & PB_MODEL_SAFE) {
++            HU3DCAMERA *cam = &Hu3DCamera[Hu3DCameraNo];
++            if (cam->scissorX == 0 && cam->scissorW == HU_FB_WIDTH) {
++                int edge = (int)(HU_FB_CENTERX * (1.0f - 1.0f / PBViewWidth) + 0.5f);
++                GXSetScissor(edge, cam->scissorY, HU_FB_WIDTH - 2*edge, cam->scissorH);
++                GXLoadPosMtxImm(obj->matrix, GX_PNMTX0);
++                return 1;
++            }
++        }
++    }
++    GXLoadPosMtxImm(obj->matrix, GX_PNMTX0);
++    return 0;
++}
++
++static void RestoreViewClip(void) {
++    HU3DCAMERA *cam = &Hu3DCamera[Hu3DCameraNo];
++    GXSetScissor(cam->scissorX, cam->scissorY, cam->scissorW, cam->scissorH);
++}
++#endif
++
+ void Hu3DDrawPost(void) {
+     Vec axis;
+@@ -2334,5 +2428,9 @@
+                 DLBufStartP = Hu3DObjInfoP->dlBuf;
+                 DrawData = Hu3DObjInfoP->drawData;
++#ifdef TARGET_PC
++                int restoreClip = LoadViewMatrix(drawObj);
++#else
+                 GXLoadPosMtxImm(drawObj->matrix, GX_PNMTX0);
++#endif
+                 MTXInvXpose(drawObj->matrix, mtx);
+                 GXLoadNrmMtxImm(mtx, 0);
+@@ -2440,4 +2538,7 @@
+                     TL32F = 0;
+                 }
++#ifdef TARGET_PC
++                if (restoreClip) RestoreViewClip();
++#endif
+             }
+         }
+@@ -2473,5 +2574,9 @@
+     DLBufStartP = Hu3DObjInfoP->dlBuf;
+     DrawData = Hu3DObjInfoP->drawData;
++#ifdef TARGET_PC
++    int restoreClip = LoadViewMatrix(arg0);
++#else
+     GXLoadPosMtxImm(arg0->matrix, GX_PNMTX0);
++#endif
+     MTXInvXpose(arg0->matrix, mtx);
+     GXLoadNrmMtxImm(mtx, 0);
+@@ -2580,4 +2685,7 @@
+         TL32F = 0;
+     }
++#ifdef TARGET_PC
++    if (restoreClip) RestoreViewClip();
++#endif
+ }
+
+--- a/src/REL/m415Dll/map.c
++++ b/src/REL/m415Dll/map.c
+@@ -260,4 +260,20 @@
+             GXSETARRAY(GX_VA_NRM, var_r31->unk48, sizeof(Vec), sizeof(Vec), TRUE);
+             GXCallDisplayList(var_r31->unk3C, var_r31->unk38);
++#ifdef TARGET_PC
++            // The checkerboard uses one 512-unit tile and a second shadow map.
++            // Continue it outside its edges without scaling the original canvas.
++            if (arg0->unk4 == 2 && arg0->unk24.x == 5.0f && arg0->unkC.y == -50.0f) {
++                float width = var_r31->unk40[1].x - var_r31->unk40[0].x;
++                for (int side = -1; side <= 1; side += 2) {
++                    Mtx tile;
++                    MTXCopy(spF0, tile);
++                    for (int row = 0; row < 3; row++)
++                        tile[row][3] += side * width * tile[row][0];
++                    GXLoadPosMtxImm(tile, 0);
++                    GXCallDisplayList(var_r31->unk3C, var_r31->unk38);
++                }
++                GXLoadPosMtxImm(spF0, 0);
++            }
++#endif
+         }
+     }

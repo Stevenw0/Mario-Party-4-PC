@@ -1,0 +1,290 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Stevenw0/Mario-Party-4-PC",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Mario Party 4 for GameCube (USA or Europe, Rev. 0)",
+      "help": "Select your own ISO or CISO. Install the .NET 10 Desktop Runtime for Windows x64 before playing.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso",
+            "ciso"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "GMPE01",
+          "GMPP01"
+        ]
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "MP4.exe"
+    ],
+    "args": [
+      "--play",
+      "--game={input:game}"
+    ],
+    "opens": "game"
+  },
+  "settings": [
+    {
+      "id": "launch",
+      "label": "Start in",
+      "group": "Game",
+      "help": "Open the MP4 menu to host or join a room, configure controls or select a minigame.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Local game",
+          "args": []
+        },
+        {
+          "label": "MP4 menu",
+          "args": [
+            "--menu"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rules",
+      "label": "Board rules",
+      "group": "Game",
+      "help": "Chaos randomizes interactions. Ultimate Chaos adds configurable rewards and board changes. Explicit choices update MP4 preferences.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Last used",
+          "args": []
+        },
+        {
+          "label": "Classic",
+          "args": [
+            "--rules=classic"
+          ]
+        },
+        {
+          "label": "Chaos",
+          "args": [
+            "--rules=chaos"
+          ]
+        },
+        {
+          "label": "Ultimate Chaos",
+          "args": [
+            "--rules=ultimate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "language",
+      "label": "Game language",
+      "group": "Game",
+      "help": "Applies to the European disc. The USA disc uses English.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "MP4 setting",
+          "args": []
+        },
+        {
+          "label": "English",
+          "args": [
+            "--language=English"
+          ]
+        },
+        {
+          "label": "Deutsch",
+          "args": [
+            "--language=Deutsch"
+          ]
+        },
+        {
+          "label": "Français",
+          "args": [
+            "--language=Français"
+          ]
+        },
+        {
+          "label": "Español",
+          "args": [
+            "--language=Español"
+          ]
+        },
+        {
+          "label": "Italiano",
+          "args": [
+            "--language=Italiano"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scale",
+      "label": "Internal resolution",
+      "group": "Graphics",
+      "help": "Higher scales improve detail and require more GPU power.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "MP4 setting",
+          "args": []
+        },
+        {
+          "label": "Auto",
+          "args": [
+            "--scale=0"
+          ]
+        },
+        {
+          "label": "1x",
+          "args": [
+            "--scale=1"
+          ]
+        },
+        {
+          "label": "2x",
+          "args": [
+            "--scale=2"
+          ]
+        },
+        {
+          "label": "3x",
+          "args": [
+            "--scale=3"
+          ]
+        },
+        {
+          "label": "4x",
+          "args": [
+            "--scale=4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "group": "Graphics",
+      "help": "Switch between fullscreen and windowed display.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "MP4 setting",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--fullscreen=on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--fullscreen=off"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Graphics",
+      "help": "Synchronize frames to the display to reduce tearing.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "MP4 setting",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--vsync=on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--vsync=off"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fxaa",
+      "label": "FXAA",
+      "group": "Graphics",
+      "help": "Smooth jagged edges with a post-processing filter.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "MP4 setting",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--fxaa=on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--fxaa=off"
+          ]
+        }
+      ]
+    }
+  ],
+  "saves": [
+    "{install}/Jeu/profile/MemoryCardA.*.raw",
+    "{install}/Jeu/profile/MemoryCardB.*.raw",
+    "{install}/Jeu/profile/Tours",
+    "{install}/Jeu/profile/Tours-Chaos1",
+    "{install}/Jeu/profile/Tours-Perso",
+    "{install}/Jeu/profile/Stats",
+    "{install}/Jeu/profile/Presets",
+    "{install}/Jeu/profile/competition.json",
+    "{install}/Jeu/profile/competition-eur.json",
+    "{install}/Jeu/profile/mode.txt",
+    "{install}/Jeu/profile/ultimate-defaults-v2.flag",
+    "{install}/Jeu/profile/ultimate-reroll.flag",
+    "{install}/Jeu/profile/chaos-reroll.flag"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{install}/Jeu/profile"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{install}/Jeu/Mods"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Open Profile Folder",
+      "open": "saves"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    }
+  ]
+}
