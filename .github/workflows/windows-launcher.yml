@@ -1,0 +1,24 @@
+name: Windows launcher reproducibility
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compare two independent production builds
+        shell: pwsh
+        run: |
+          $PSVersionTable.PSVersion
+          dotnet --list-runtimes
+          ./qa/rebuild-launcher.ps1
+      - name: Test simulated gateway and local QUIC session
+        shell: pwsh
+        run: ./qa/upnp.ps1
+      - name: Compare dependencies with upstream releases
+        shell: pwsh
+        run: python qa/verify-upstream.py

@@ -66,7 +66,24 @@ From a new PowerShell session at the repository root, run the launcher tests and
 
 ```powershell
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
-./windows/Package.ps1 -Version 0.1.1-local.1 -OutputDirectory D:\Builds
+./windows/Package.ps1 -Version 0.1.2-local.1 -OutputDirectory D:\Builds
 ```
 
 Open MP4.exe in the staged folder. Select your own USA or Europe Rev. 0 disc. See [manifest validation](RecompLauncher.md) for ZIP checks. The Windows build has been tested from a clean source checkout with locally cached dependencies. A first build that downloads every dependency still needs verification.
+
+## Windows release checks
+
+Run `./qa/rebuild-launcher.ps1` with PowerShell 7.6 and the x64 .NET 10 Desktop runtime.
+The Windows workflow repeats this test on a fresh runner. It compares two builds of
+the launcher from separate directories on the same machine. Toolchain, runtime,
+source bytes and icon must match. This check does not build the native game.
+
+Packaging checks the ZIP before assigning its final name. To check a local copy again,
+run `./windows/Verify-Package.ps1 -Archive <path-to-zip>`. Compare the outer ZIP hash
+with the release digest from an independent trusted source as well.
+
+The seven DLL fingerprints in `windows/dependencies.sha256` record the public v0.1.1
+Windows archive as a historical baseline. Matching it does not prove that the DLLs
+are safe. A different compiler or dependency version can change a DLL. Review the
+upstream source, build inputs and license before changing the baseline in a reviewed
+commit. Do not copy new digests automatically from an unverified archive.

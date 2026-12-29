@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $runtimePath=(Resolve-Path $Runtime).Path
-$out=[IO.Directory]::CreateDirectory($OutputDirectory).FullName
+$out=[IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)).FullName
 $name="Mario-Party-4-PC-v$Version-Windows-x64"
 $stage=Join-Path $out $name
 $zip="$stage.zip"
@@ -30,6 +30,10 @@ Get-ChildItem $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
     $relative=[IO.Path]::GetRelativePath($stage,$_.FullName).Replace('\','/')
     if($relative -ne 'SHA256.txt'){"$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $relative"}
 } | Set-Content "$stage/SHA256.txt" -Encoding utf8NoBOM
-[IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
+$partial="$zip.partial"
+if(Test-Path -LiteralPath $partial){throw 'An unfinished archive exists. Choose a clean output directory.'}
+[IO.Compression.ZipFile]::CreateFromDirectory($stage,$partial)
+& "$PSScriptRoot/Verify-Package.ps1" -Archive $partial
+[IO.File]::Move($partial,$zip)
 "$((Get-FileHash $zip).Hash.ToLowerInvariant())  $name.zip" | Set-Content "$zip.sha256" -Encoding ascii
 Write-Output $stage
