@@ -2,13 +2,13 @@
 
 # 🎲 Mario Party 4 PC ⭐
 
-![Windows x64](https://img.shields.io/badge/Windows-x64-2454bd) [![Preview](https://img.shields.io/badge/version-0.1.4-ffcf43)](CHANGELOG.md) [![MIT](https://img.shields.io/badge/license-MIT-158067)](LICENSE)
+![Windows x64](https://img.shields.io/badge/Windows-x64-2454bd) [![Windows v0.1.4](https://img.shields.io/badge/version-0.1.4-ffcf43)](CHANGELOG.md) [![MIT](https://img.shields.io/badge/license-MIT-158067)](LICENSE)
 
 **6 boards · 60 minigames · 5 launcher languages · Up to 4 players**
 
 An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/partyboard). Play together on one PC or invite friends to a private room.
 
-[📦 Releases](https://github.com/Stevenw0/Mario-Party-4-PC/releases) · [🎮 Windows guide](docs/Windows.md) · [🛠️ Build instructions](docs/Compilation.md) · [📜 MIT License](LICENSE)
+[📦 Download v0.1.4 for Windows x64](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.1.4/Mario-Party-4-PC-v0.1.4-Windows-x64.zip) · [Release notes](https://github.com/Stevenw0/Mario-Party-4-PC/releases/tag/v0.1.4) · [🎮 Windows guide](docs/Windows.md) · [🛠️ Build instructions](docs/Compilation.md) · [📜 MIT License](LICENSE)
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -22,14 +22,24 @@ An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/part
 
 ![Windows launcher showing the six home screen tiles, from Local play to Settings](docs/accueil.png)
 
+## ⭐ What's new in v0.1.4
+
+- **Unlock everything** is available in all modes under **Settings → General**. It is off by default. In an online room, only the host’s setting applies.
+- **Ultimate Chaos** now shares progress across seeds on one memory card per disc region. You can still [open older saves](#progress-and-unlocks).
+- **Online play** brings the launcher back when a guest disconnects. The host can [wait or continue with a CPU](#if-a-guest-disconnects). A new message identifies mismatched game builds.
+- **Minigames** have improved widescreen water effects in *Cheep Cheep Sweep* and *Mario Medley*, separate shadows for each camera in *Paths of Peril*, and adjustments to pencil lines in *Trace Race*.
+
 ## 🚦 Which version should I use?
 
 | Platform | Status |
 | --- | --- |
-| 🟢 **Windows x64** | Choose the **Mario-Party-4-PC-v0.1.4-Windows-x64.zip** asset on the [Releases page](https://github.com/Stevenw0/Mario-Party-4-PC/releases), or [build from source](docs/Compilation.md). |
+| 🟢 **Windows x64** | [Download the ZIP](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.1.4/Mario-Party-4-PC-v0.1.4-Windows-x64.zip) · [SHA-256 checksum](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.1.4/Mario-Party-4-PC-v0.1.4-Windows-x64.zip.sha256) · [build from source](docs/Compilation.md). |
 | 🟠 **Linux x86-64** | **Experimental and out of date.** The Linux port is still in early development. Older builds use a different network protocol. Crossplay with the current Windows build has yet to be verified. [Linux notes](linux/README.md) |
 
 The Windows troubleshooting guide and historical test notes are in French.
+
+> [!TIP]
+> **Updating from a previous version?** Close the game and launcher, then back up `Jeu/profile`. Extract v0.1.4 into a new folder and copy your profile into its `Jeu` folder before starting `MP4.exe`. Use the same build on every PC in an online room.
 
 ## ⭐ Start here
 
@@ -43,15 +53,15 @@ The Windows troubleshooting guide and historical test notes are in French.
 
 **Controls and window size** — Open **Settings → Controllers → Button mapping** to customize keyboard or controller buttons. Game bindings are saved per port. Launcher controls are separate. New windowed setups start maximized. Choose a size under **Settings → Display → Window** to override it.
 
-## 🖥️ Widescreen in v0.1.3
+In **Settings**, expand a section and click a value or press A to open its list. Use arrows, the wheel or the D-pad to move, then confirm or press B to cancel. Left and right still adjust the selected setting directly when the list is closed.
+
+## 🖥️ Widescreen and movies
 
 Choose **Auto** for 16:9 or 16:10 framing in supported menus and scenes. Movies can retain their original framing, zoom in or fill the sides with a blurred background. Some scenes still use 4:3.
 
-New turn saves keep recent minigame history. Older saves still load, but future draws can differ because older files lack that history. Back up your profile before upgrading. Use the same build on all PCs.
-
 ## RecompLauncher preview
 
-This branch includes an [experimental Windows integration](docs/RecompLauncher.md). Play opens the MP4 menu by default. Choose **Game → Start in → Local game** for direct play. The manifest has passed schema validation. Installation, updates and save restoration through RecompLauncher still need testing.
+With the [Windows integration](docs/RecompLauncher.md), **Play** opens the MP4 menu by default. Choose **Game → Start in → Local game** for direct play. The manifest has passed schema validation. Installation, updates and save restoration through RecompLauncher still need testing.
 
 ## Launcher languages
 
@@ -110,13 +120,13 @@ Open **Local play** or **Online → Host a room**. Select **Rules**, then pick a
 
 ### Progress and unlocks
 
-**Settings → General → Unlock everything** temporarily opens all boards, minigames, CPU difficulties, music and gifts. It defaults to off. Switch it off and relaunch to see your earned unlocks again. The host chooses for the whole online session. Guests keep their own launcher preferences.
+**Settings → General → Unlock everything** temporarily opens all boards, minigames, CPU difficulties, music and gifts. It defaults to off. Switch it off and relaunch to see your earned unlocks again. If the host leaves it off, a guest who enabled it locally still plays with normal progression. Joining a room never changes the guest’s saved preference.
 
 New Ultimate Chaos matches share one memory card per region across seeds. Each board save retains its original rules. Choose **Local play → Local memory cards** to reopen a saved seed or an older, separate card. Saving a new board in the same slot replaces that slot. Classic, Chaos and online turn checkpoints keep their existing storage.
 
 ### Try Ultimate Chaos
 
-The default preset rolls a new seed at the start of each match. All 24 interactions are enabled. The seven ordinary space types have equal weight, with a limit of two identical spaces in a row. Minigame teams follow player colors. Open **Local play → Local memory cards** to reopen a previous Ultimate Chaos or Randomizer card using its original rules and seed.
+The default preset rolls a new seed at the start of each match. All 24 interactions are enabled. The seven ordinary space types have equal weight, with a limit of two identical spaces in a row. Minigame teams follow player colors.
 
 - **Bowser Hell** — Open **Edit rules → Presets**. Bowser Hell gives eligible spaces an 80% chance of Bowser and 20% of Mushroom. Scripted spaces stay in place.
 - **Magic Lamps** — Under **Mushroom spaces**, choose custom rewards. Set Magic Lamp to 1 and every other item to 0. Check the full-inventory setting before starting.
@@ -127,23 +137,33 @@ The default preset rolls a new seed at the start of each match. All 24 interacti
 
 Everyone needs **the same port version, disc region and game language**. Each player can choose a different **launcher language**. Use Windows on both PCs when testing this preview.
 
-### Windows preview · Room browser
+### Host or join a room
 
 1. Open **Online → Host a room**. Set a name, a unique 8–16 character password, the number of PCs and the game. Select **Open room**. Share the password privately.
 2. Open **Online → Join a room** on the other PCs. Local IPv4 discovery uses UDP 51905. For Internet play, use **Add friend IP** once with the host's public IPv4 or IPv4:port. The launcher saves up to 16 addresses locally and checks them while the browser is open. Update the entry if the IP changes.
 3. Choose the room, enter its password and review the rules. The host checks seats and guests confirm. Choose the board in game. If Quick party is enabled, the host’s configured turn count applies.
 
-This preview has no central directory. The host needs a reachable UDP game port (51904 by default). UPnP can request a temporary mapping. Manual forwarding may be needed. Discovery only works on networks allowing local broadcasts. Anyone who can reach the game port can request listing details. Use a fresh, hard-to-guess password for each session. For an unlisted room, use **Advanced settings → Private invite only**. Relays still use invitations.
+Rooms are discovered directly, without a central directory. The host needs a reachable UDP game port (51904 by default). UPnP can request a temporary mapping. Manual forwarding may be needed. Discovery only works on networks allowing local broadcasts. Anyone who can reach the game port can request listing details. Use a fresh, hard-to-guess password for each session. For an unlisted room, use **Advanced settings → Private invite only**. Relays still use invitations.
 
-In **Settings**, expand a section and click a value or press A to open its list. Use arrows, the wheel or the D-pad to move, then confirm or press B to cancel. Left and right still adjust the selected setting directly when the list is closed.
+### If a guest disconnects
+
+The game pauses and the launcher shows **Wait for reconnection**. Play resumes automatically when the guest reconnects. During a board game, once the first turn has been confirmed, the host can also choose **Replace with CPU** when offered. A returning guest can take back control at the next turn boundary after synchronization.
+
+### Resume a board game
+
+**Save and leave** keeps the last confirmed start of a turn. You’ll replay any actions taken since then. The v0.1.4 release can load turn saves from the previous release for the same disc region. Older saves may lack recent minigame history, so future draws can differ.
 
 To continue a saved match, open **Online → Resume**. Use the same nicknames and player count as before. [Room and save guide](docs/Windows.md#salon-privé-et-reprise)
 
 ## 🔍 Testing and troubleshooting
 
-Local tests covered launching all 60 minigames in French and reading their titles in all five European languages. Two local Windows instances started a 20-turn Ultimate Chaos match, saved identical first-turn states and resumed successfully. A full 20-turn match on separate PCs remains unverified.
+In v0.1.4, local network tests covered reconnection and continuing with a CPU after a guest left. Save tests verified two seeds and their turn numbers. A full restore through the in-game menus on the shared card still needs testing.
 
-Back up `Jeu/profile` before updating. When reporting an issue, include the build, disc region, game language, board or minigame, and turn number. Press **F4** in-game to save a performance report. Keep invitations private and never attach game files.
+Earlier tests covered launching all 60 minigames in French and reading their titles in all five European languages. Two local Windows instances started a 20-turn Ultimate Chaos match, saved identical first-turn states and resumed successfully. A full 20-turn match on separate PCs remains unverified.
+
+The intermittent missing line in *Trace Race* and black silhouettes in 4:3 in *Cheep Cheep Sweep* could not be reproduced consistently. If you see either issue, include your aspect ratio and internal resolution.
+
+When reporting an issue, include the build, disc region, game language, board or minigame, and turn number. Press **F4** in-game to save a performance report. Keep invitations private and never attach game files.
 
 [Test procedures](qa/README.md) · [Graphics benchmarks](qa/quality-results.csv) · [Previous releases and test history](docs/Historique.md)
 
