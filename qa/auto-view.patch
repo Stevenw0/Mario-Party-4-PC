@@ -1,24 +1,43 @@
 --- a/src/game/main.c
 +++ b/src/game/main.c
-@@ -181,4 +181,12 @@
-     }
-     PBViewWidth = width;
-+    static int prevScene = -1;
-+    static float prevWidth;
-+    if(prevScene!=omcurovl || prevWidth!=width){
+@@ -207,4 +207,6 @@
+ #include "game/pb_geometry.h"
++#include <stdio.h>
++extern SHARED_SYM u32 GlobalCounter;
+ extern void PBSetFitRatio(float ratio);
+ static PBFrame activeFrame;
+ static void UpdateViewWidth(int online) {
+@@ -215,6 +217,23 @@
+     activeFrame = PBLayout(size.native_fb_width, size.native_fb_height, partyboard_wide_mode(),
+         partyboard_target_aspect(), AutoWideScene(omcurovl, online), online, LimitWideScenery(omcurovl));
+     PBViewWidth = activeFrame.factor;
++    static int prevScene=-99, prevEvt=-99, prevMode=-1, prevTarget=-1, prevWidth=-1, prevHeight=-1;
++    int mode=partyboard_wide_mode(), target=partyboard_target_aspect();
++    if(prevScene!=omcurovl || prevEvt!=omovlevtno || prevMode!=mode || prevTarget!=target ||
++       prevWidth!=size.native_fb_width || prevHeight!=size.native_fb_height) {
 +        FILE *fp=fopen("view.csv","a");
-+        if(fp){fprintf(fp,"%d;%d;%.6f\n",omcurovl,mode,width);fclose(fp);}
-+        prevScene=omcurovl;
-+        prevWidth=width;
++        if(fp){fprintf(fp,"%d;%d;%.6f\n",omcurovl,mode,PBViewWidth);fclose(fp);}
++        fp=fopen("presentation.csv","a");
++        if(fp){
++            fprintf(fp,"%u;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%.6f;%d;%d;%d\n",
++                GlobalCounter,omcurovl,omovlevtno,!!online,size.native_fb_width,size.native_fb_height,
++                activeFrame.x,activeFrame.y,activeFrame.w,activeFrame.h,activeFrame.fit,activeFrame.fallback,
++                PBViewWidth,mode,target,partyboard_movie_mode());
++            fclose(fp);
++        }
++        prevScene=omcurovl;prevEvt=omovlevtno;prevMode=mode;prevTarget=target;
++        prevWidth=size.native_fb_width;prevHeight=size.native_fb_height;
 +    }
      static int lastPolicy = -1;
-     AuroraViewportPolicy policy = width > 1.0f || mode == 3 ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT;
-@@ -316,5 +324,7 @@
+     static float lastRatio;
+     AuroraViewportPolicy policy = activeFrame.fit == 2 ? AURORA_VIEWPORT_FIT_WIDE :
+@@ -354,7 +373,8 @@
+         HuPerfBegin(2);
  #ifdef TARGET_PC
          PBDiagnosticScene = omcurovl;
 -        UpdateViewWidth(online);
-+        // Test a local camera policy while the trial runner supplies synchronized inputs.
 +        const char *localView = getenv("MP_QA_LOCAL_VIEW");
 +        UpdateViewWidth(localView && localView[0] == '1' ? 0 : online);
          aurora_begin_frame();
  #endif
+         HuSysBeforeRender();

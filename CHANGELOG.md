@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3
+
+* Native 16:9 and 16:10 framing in supported menus, story scenes and transitions.
+* Original, zoom and blurred side treatments for movies. Intro captions handle skipped frames.
+* Corrected water reflections in two split-screen minigames.
+* Online turn saves preserve recent minigames and use saved state for board draws after a reload.
+* Windows preview. Two-machine online play and visual MSAA 4× checks remain pending.
+
+## 0.1.2
+
+* Windows package verification, dependency checks and launcher build audit.
+
 ## 0.1.1
 
 * RecompLauncher opens the MP4 menu by default. Local game remains available under Start in.

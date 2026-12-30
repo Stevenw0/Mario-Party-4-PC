@@ -24,7 +24,17 @@ sealed partial class Room {
     }
     static string Key(byte[] state)=>Convert.ToHexString(SHA256.HashData(state));
     // Mirror OnlineLoadTurn, including the duplicate fields in SystemState.
-    static bool Valid(byte[] s) => s.Length==444 && Word(s,0)==2 && Word(s,4)<6 &&
+    const int TurnV2=444, TurnV3=480;
+    static bool ValidLayout(byte[] s){
+        if(s.Length==TurnV2)return Word(s,0)==2;
+        if(s.Length!=TurnV3 || Word(s,0)!=3)return false;
+        for(int i=TurnV2;i<476;i+=2){
+            int id=BitConverter.ToUInt16(s,i);
+            if(id!=0 && (id<401 || id>464))return false;
+        }
+        return s[476]<8 && s[477]<3 && s[478]<3 && s[479]<2;
+    }
+    static bool Valid(byte[] s) => ValidLayout(s) && Word(s,4)<6 &&
         Word(s,8)>0 && Word(s,8)<=Word(s,12) && Word(s,12)<=50 && Word(s,16)>=2 && Word(s,16)<=4 &&
         (s[32]&128)!=0 && s[36]==Word(s,8) && s[37]==Word(s,12) && (s[40]&31)==Word(s,4) && s[42]==0 &&
         Enumerable.Range(0,4).All(i=>(s[253+48*i]&16)==0 && s[256+48*i]<4);
@@ -71,8 +81,27 @@ sealed partial class Room {
     const string PalAdvanced="0BE9D132FC8555FD4F8E320BA14E2CC1A30DA247B919126FB10A6D3A2E7A5005";
     const string WinPrefs="0A7C5AEB9E7546FF13BD7E7765B98AF78381DA3E4A90ECDBB151AB4AC4E87DE3";
     const string PalPrefs="F516B64E91FDC6D83B8753A35807DD223F18F1C9B23D7316469BCA15C5132F81";
-    static readonly string[] EuropeRevisions={PalEurope,PalStats,PalResults,PalBowser,PalPiano,PalWide,PalPanels,PalQuality,PalTitles,PalUltra,PalEdges,PalLimits,PalLobby,PalUltimate,PalEconomy,PalAdvanced,PalPrefs};
-    static readonly string[] WindowsRevisions={Win7,Win8,Win9,WinRandom,WinSeries,WinQuick,WinPacks,WinEurope,WinStats,WinResults,WinBowser,WinPiano,WinWide,WinPanels,WinQuality,WinTitles,WinUltra,WinEdges,WinLimits,WinLobby,WinUltimate,WinEconomy,WinAdvanced,WinPrefs};
+    // v0.1.2 and local presentation updates share the v2 turn format.
+    const string WinPublic012="A3E0605093A661D57C21F1F3E13ACA8E869AC2A99582694B071C252052D734AF";
+    const string PalPublic012="19FEF582A40A1F5CC289A8156E7B0D26D6286B7A5A75180D409A7D61391AEE56";
+    const string WinWideTitle="4C78E6DD8A302A3FB26A885C1FEEA6B0B6899B9609E2B4B5D33B082D897FB1EA";
+    const string PalWideTitle="87C9AEA4BBAE84BE36A4BA83D9C63103991AC3A1AC7DD220BADD7DD9ECFF059A";
+    const string WinWideSelect="3DED725987B9894DDB211E3D0F2EF5D0D8F498C0B600709D6D612CE1CE191D6A";
+    const string PalWideSelect="D0A7F4248A5F33C35D31DB54F4EA09EF73096378CCAE7CC6338AD26F18680D89";
+    const string WinWideHub="49C4FDF85062BB74222B961EF2DFB53D0A18A82E813B005FAC9A6A5AB6E00419";
+    const string PalWideHub="6984A321DD544DA2D20C3D5726E1FC201A54A7780C20E6DC51D4BACAA5A90FF3";
+    const string WinWideMovies="59CA7B6B04E685408F6BD218AD9AEFE3BAF44B211449CBA2B38EA145E8E1A495";
+    const string PalWideMovies="346E66F9C21C214A60B640FBCA477B6528FB157EB457EC79F884A24E7F83EE12";
+    const string WinWideStory="26695A4A35B12418C5C13A0C3B96576345185E892D679980DDD4700E1447C862";
+    const string PalWideStory="DD4282F57B05354B31A08273413EB1A2CA9510714526E7AD5A43C8711565956A";
+    const string WinResumeHistory="92937380C7D24312D1FEDACA8AB50BA1AB07B48F2083CE2CFBB1C9DE64FD0B34";
+    const string PalResumeHistory="D0092E011208BECCC83E1D530B3E1F565CED768FE0BEB4FFD0FAD0E69E5A78E2";
+    const string WinCaptions="67E905D6F86F2765F12299CC15E73F3A11851AEC0B0D2827B2498F450761FB04";
+    const string PalCaptions="DB84F39D90CCA832F37A682531D30C075764773D53A61B248EE18CC1C7D8C3BC";
+    const string WinPublic013="CFCEAB2893FDBF13980C5779A3B227F540D9A4AC2DAF655D2844A52F469C56AE";
+    const string PalPublic013="0B52D67101B0E5CE47F001C624A1DB986873172D10155F968A780DA7411692E4";
+    static readonly string[] EuropeRevisions={PalEurope,PalStats,PalResults,PalBowser,PalPiano,PalWide,PalPanels,PalQuality,PalTitles,PalUltra,PalEdges,PalLimits,PalLobby,PalUltimate,PalEconomy,PalAdvanced,PalPrefs,PalPublic012,PalWideTitle,PalWideSelect,PalWideHub,PalWideMovies,PalWideStory,PalResumeHistory,PalCaptions,PalPublic013};
+    static readonly string[] WindowsRevisions={Win7,Win8,Win9,WinRandom,WinSeries,WinQuick,WinPacks,WinEurope,WinStats,WinResults,WinBowser,WinPiano,WinWide,WinPanels,WinQuality,WinTitles,WinUltra,WinEdges,WinLimits,WinLobby,WinUltimate,WinEconomy,WinAdvanced,WinPrefs,WinPublic012,WinWideTitle,WinWideSelect,WinWideHub,WinWideMovies,WinWideStory,WinResumeHistory,WinCaptions,WinPublic013};
     static bool CanRead(string current,string source,string simulation){
         bool Upgrade(string[] versions){
             int prior=Array.IndexOf(versions,source);
@@ -131,22 +160,27 @@ sealed partial class Room {
     static Turn Decode(string path,string mode){
         try{
             using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
-            if(f.Length is not (476 or 483 or 564 or 571) && f.Length!=557+ModesConfig.ExtendedLength && f.Length!=557+ModesConfig.EconomyLength && f.Length!=557+ModesConfig.AdvancedLength)return null;
+            static bool Modern(long length)=>length is 564 or 571 || length==557+ModesConfig.ExtendedLength ||
+                length==557+ModesConfig.EconomyLength || length==557+ModesConfig.AdvancedLength;
+            if(f.Length is not (476 or 483) && !Modern(f.Length) && !Modern(f.Length-(TurnV3-TurnV2)))return null;
             byte[] data=new byte[(int)f.Length];
             f.ReadExactly(data);
             if(!SHA256.HashData(data.AsSpan(32)).AsSpan().SequenceEqual(data.AsSpan(0,32)))return null;
-            byte[] body=data[32..476];
+            int extra=Word(data,32)==3 ? TurnV3-TurnV2 : 0;
+            if(data.Length>=564 && !Modern(data.Length-extra))return null;
+            byte[] body=data[32..(476+extra)];
             if(!Valid(body))return null;
             string rules=mode,engine="";
             int slot=0,frames=0;
             DateTime date=File.GetLastWriteTime(path);
             if(data.Length>=564){
-                if(!data.AsSpan(476,4).SequenceEqual("MP4S"u8) || !data.AsSpan(480,32).SequenceEqual(contract))return null;
-                engine=Convert.ToHexString(data,512,32);
+                int start=544+extra;
+                if(!data.AsSpan(476+extra,4).SequenceEqual("MP4S"u8) || !data.AsSpan(480+extra,32).SequenceEqual(contract))return null;
+                engine=Convert.ToHexString(data,512+extra,32);
                 int end=data.Length-13;
-                rules=Encoding.ASCII.GetString(data,544,end-544).TrimEnd(' ');
-                if(end>558 && rules.Length!=end-544)return null;
-                if((end==558)!=rules.StartsWith('X') || (end>558)!=ModesConfig.Extended(rules))return null;
+                rules=Encoding.ASCII.GetString(data,start,end-start).TrimEnd(' ');
+                if(end>start+14 && rules.Length!=end-start)return null;
+                if((end==start+14)!=rules.StartsWith('X') || (end>start+14)!=ModesConfig.Extended(rules))return null;
                 slot=data[end];
                 long ticks=BitConverter.ToInt64(data,end+1);
                 frames=BitConverter.ToInt32(data,end+9);

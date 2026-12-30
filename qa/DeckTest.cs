@@ -60,6 +60,22 @@ sealed partial class Deck {
             Marshal.WriteInt32(ev,24,81);
             Check(SDL_PushEvent(ev)!=0,"keyboard event");
             while(SDL_PollEvent(ev)!=0)Event(ev);
+            foreach(int percent in new[]{100,125,150}){
+                foreach(var (w,h) in new[]{(1280,720),(960,800),(1080,680)}){
+                    LayoutCanvas(w,h,w*percent/100,h*percent/100);
+                    Check(CanvasPoint(w/2d,h/2d,out var mx,out var my) && Math.Abs(mx-540)<=1 && Math.Abs(my-340)<=1,
+                          $"center at {percent}% {w}x{h}");
+                    Check(!CanvasPoint((view.x-.1)/pixelX,h/2d,out _,out _) &&
+                          !CanvasPoint(w/2d,(view.y-.1)/pixelY,out _,out _) &&
+                          !CanvasPoint((view.x+view.w+.1)/pixelX,h/2d,out _,out _) &&
+                          !CanvasPoint(w/2d,(view.y+view.h+.1)/pixelY,out _,out _),
+                          $"ignore margins at {percent}% {w}x{h}");
+                    Check(CanvasPoint((view.x+view.w-.1)/pixelX,(view.y+view.h-.1)/pixelY,out mx,out my)
+                          && mx==1079 && my==679,$"last pixel at {percent}% {w}x{h}");
+                }
+            }
+            LayoutCanvas(0,0,0,0);
+            Check(!CanvasPoint(0,0,out _,out _),"minimized pointer ignored");
             Check(index==4,"keyboard navigation");
         }finally{Marshal.FreeHGlobal(ev);}
         bindingScope=3;Go("bindings");capturing=0;waitRelease=false;
@@ -132,6 +148,18 @@ sealed partial class Deck {
             Check(app.Environment.ContainsKey("PB_MAXIMIZE"),"fresh game window maximized");
             p.Go("display");p.choices[1].Select(3);p.Save(false);SetControls(app,root);
             Check(!app.Environment.ContainsKey("PB_MAXIMIZE") && !new Deck(root).maximizeGame,"explicit window size persists");
+            Check(!app.Environment.ContainsKey("PB_OPENING_ZOOM"),"opening movies keep original framing by default");
+            p.choices[4].Select(1);p.Save(false);SetControls(app,root);
+            Check(app.Environment["PB_OPENING_ZOOM"]=="1" && new Deck(root).openingZoom,"opening zoom persists");
+            p.choices[4].Select(0);p.Save(false);SetControls(app,root);
+            Check(!app.Environment.ContainsKey("PB_OPENING_ZOOM") && !new Deck(root).openingZoom,"opening zoom resets");
+            p.choices[4].Select(2);p.choices[3].Select(3);p.Save(false);
+            var fixedView=new Deck(root);
+            Check(fixedView.TargetAspect==2 && fixedView.MovieMode==2,"16:10 with blur persists");
+            fixedView.Go("display");fixedView.choices[5].Select(1);fixedView.Rebuild();fixedView.choices[3].Select(4);fixedView.Rebuild();
+            Check(fixedView.TargetAspect==1500 && fixedView.choices[5].Current==1,"custom aspect preserves offline force");
+            fixedView.choices[3].Select(5);fixedView.Rebuild();
+            Check(!fixedView.choices.ContainsKey(4) && !fixedView.choices.ContainsKey(5),"legacy stretch disables movie choices");
             p.settings["video.enableFullscreen"]=true;p.maximizeGame=true;p.Save(false);SetControls(app,root);
             Check(!app.Environment.ContainsKey("PB_MAXIMIZE"),"fullscreen wins over maximization");
             p.bindingScope=1;p.bindingPort=2;p.Go("bindings");
@@ -666,15 +694,15 @@ sealed partial class Deck {
         Check(d.uiLanguage==0 && d.light,"language and theme");
         Press(1);Press(12);Press(0);d.index=4;Press(0);Capture("settings");Check(d.drop!=null,"aspect dropdown");Press(12);Press(1);Check(d.drop==null,"cancel dropdown");
         d.Input("ok");int target=d.cursor+1-d.top;d.Click(440,d.DropY+target*48+16);
-        Check(d.drop==null && d.page=="settings" && (int)d.settings["video.wideMode"]==2,"mouse commits dropdown");
+        Check(d.drop==null && d.page=="settings" && (int)d.settings["video.wideMode"]==0 && (int)d.settings["video.targetAspect"]==1,"mouse commits dropdown");
         d.index=d.rows.Count-1;Press(0);var config=Read(file);
-        Check((int)config["kept"]==123 && (int)config["video.wideMode"]==2,"preserve profile");
+        Check((int)config["kept"]==123 && (int)config["video.wideMode"]==0 && (int)config["video.targetAspect"]==1,"preserve profile");
         var again=new Deck(dir);
         Check(again.uiLanguage==0 && again.light,"reload preferences");
         again.Go("tools");again.index=2;again.Input("ok");again.Input("ok");
         Check(!Read(file).ContainsKey("video.wideMode") && (int)Read(file)["kept"]==123,"backup restoration");
         again.index=2;again.Input("ok");again.Input("ok");
-        Check((int)Read(file)["video.wideMode"]==2,"undo restoration");
+        Check((int)Read(file)["video.targetAspect"]==1,"undo restoration");
         again.index=again.rows.Count-1;again.Input("ok");
         Check(again.legacy && again.exit,"legacy launcher accessible");
         Press(1);Press(1);d.index=1;Press(0);d.index=2;Press(0);
@@ -1068,6 +1096,32 @@ sealed partial class Room {
         string root=Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(dir),"save-"+Guid.NewGuid().ToString("N"))).FullName;
         foreach(var f in new[]{"SDL3.dll","partyboard.exe"})File.Copy(Path.Combine(dir,f),Path.Combine(root,f));
         string engine=EngineBuild(root,false);
+        var history=new byte[TurnV3];
+        state.CopyTo(history,0);
+        history[0]=3;
+        history[444]=145;history[445]=1;history[476]=1;
+        string historyFile=Path.Combine(root,"history.mp4turn");
+        foreach(string rule in new[]{"C","H","Q200000"}){
+            File.WriteAllBytes(historyFile,Encode(history,rule,engine,1,DateTime.Now,123));
+            Assert(Decode(historyFile,rule)?.Bytes.SequenceEqual(history)==true,"v3 history "+rule);
+        }
+        foreach(var (offset,value) in new[]{(0,2),(445,3),(476,8),(477,3),(478,3),(479,2)}){
+            var invalid=(byte[])history.Clone();
+            invalid[offset]=(byte)value;
+            Assert(!Valid(invalid),"invalid history offset "+offset);
+        }
+        Assert(!Valid(history[..^1]) && !Valid(history[..444]),"truncated history");
+        foreach(var pair in new[]{(WinPublic013,WinPublic012),(PalPublic013,PalPublic012),(WinPublic013,WinCaptions),(PalPublic013,PalCaptions),
+                (WinCaptions,WinResumeHistory),(PalCaptions,PalResumeHistory),
+                (WinCaptions,WinPublic012),(PalCaptions,PalPublic012),(WinResumeHistory,WinWideStory),(PalResumeHistory,PalWideStory),
+                (WinResumeHistory,WinPublic012),(PalResumeHistory,PalPublic012),(WinWideStory,WinPublic012),(PalWideStory,PalPublic012),
+                (WinWideStory,WinWideMovies),(PalWideStory,PalWideMovies)}){
+            Assert(CanRead(pair.Item1,pair.Item2,Simulation) && !CanRead(pair.Item2,pair.Item1,Simulation)
+                && !Compatible(pair.Item1,pair.Item2,Simulation),"widescreen turn migration only");
+        }
+        Assert(!CanRead(WinWideStory,PalPublic012,Simulation) && !CanRead(PalWideStory,WinPublic012,Simulation)
+            && !CanRead(WinWideStory,WinPublic012,"invalid") && !CanRead(WinWideStory,new string('0',64),Simulation),
+            "widescreen rejects other regions, protocols and unknown builds");
         Assert(CanRead(WinBowser,WinResults,Simulation) && CanRead(PalBowser,PalResults,Simulation) &&
             !CanRead(WinResults,WinBowser,Simulation) && !CanRead(PalBowser,WinResults,Simulation) &&
             !Compatible(WinBowser,WinResults,Simulation),"Bowser fix accepts older saves but not mixed lobby builds");

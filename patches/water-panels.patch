@@ -1,0 +1,28 @@
+--- a/src/REL/m430Dll/water.c
++++ b/src/REL/m430Dll/water.c
+@@ -1218,6 +1218,11 @@
+     else {
+         C_MTXLightPerspective(sp104, 41.5f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
+     }
++#ifdef TARGET_PC
++    // Match the projected water copy to the widened camera in each panel.
++    SHARED_SYM extern float PBViewWidth;
++    sp104[0][0] /= PBViewWidth;
++#endif
+     MTXInverse(Hu3DCameraMtx, spD4);
+     MTXConcat(spD4, sp134, spD4);
+     MTXConcat(sp104, Hu3DCameraMtx, spA4);
+--- a/src/REL/m427Dll/map.c
++++ b/src/REL/m427Dll/map.c
+@@ -2400,6 +2400,11 @@
+     GXSetIndTexMtx(GX_ITM_0, (float (*)[3])spF4, 0);
+     GXSetNumTexGens(3);
+     C_MTXLightPerspective(sp154, 45.0f, 0.6f, 0.5f, -0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    // Keep the copied panel aligned with its source camera.
++    SHARED_SYM extern float PBViewWidth;
++    sp154[0][0] /= PBViewWidth;
++#endif
+     MTXCopy(matrix, sp124);
+     MTXInverse(Hu3DCameraMtx, spF4);
+     MTXConcat(spF4, sp124, spF4);

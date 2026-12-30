@@ -1,0 +1,411 @@
+--- a/include/port/settings.h
++++ b/include/port/settings.h
+@@ -63,6 +63,8 @@
+         ConfigVar<bool> enableVsync;
+         ConfigVar<bool> lockAspectRatio;
+         ConfigVar<int> wideMode;
++        ConfigVar<int> targetAspect;
++        ConfigVar<int> movieMode;
+         ConfigVar<bool> enableFpsOverlay;
+         ConfigVar<int> fpsOverlayCorner;
+     } video;
+@@ -150,6 +152,8 @@
+ CARDFileType partyboard_settings_card_file_type(void);
+ bool partyboard_settings_enableTurboKeybind(void);
+ int partyboard_wide_mode(void);
++int partyboard_target_aspect(void);
++int partyboard_movie_mode(void);
+ bool partyboard_smooth_shadows(void);
+ int partyboard_effect_density(void);
+ bool partyboard_settings_skipBootSequence(void);
+--- a/src/port/settings.cpp
++++ b/src/port/settings.cpp
+@@ -15,6 +15,8 @@
+         .enableVsync {"video.enableVsync", true},
+         .lockAspectRatio {"video.lockAspectRatio", true},
+         .wideMode {"video.wideMode", 0},
++        .targetAspect {"video.targetAspect", 0},
++        .movieMode {"video.movieMode", 0},
+         .enableFpsOverlay {"game.enableFpsOverlay", false},
+         .fpsOverlayCorner {"game.fpsOverlayCorner", 0},
+     },
+@@ -104,6 +106,8 @@
+     Register(g_userSettings.video.enableVsync);
+     Register(g_userSettings.video.lockAspectRatio);
+     Register(g_userSettings.video.wideMode);
++    Register(g_userSettings.video.targetAspect);
++    Register(g_userSettings.video.movieMode);
+     Register(g_userSettings.video.enableFpsOverlay);
+     Register(g_userSettings.video.fpsOverlayCorner);
+ 
+@@ -167,6 +171,14 @@
+     return percent == 50 || percent == 75 ? percent : 100;
+ }
+ 
++int partyboard_target_aspect(void) {
++    return partyboard::getSettings().video.targetAspect.getValue();
++}
++
++int partyboard_movie_mode(void) {
++    return partyboard::getSettings().video.movieMode.getValue();
++}
++
+ int partyboard_wide_mode(void) {
+     auto &video = partyboard::getSettings().video;
+     return video.lockAspectRatio.getValue() ? video.wideMode.getValue() : 3;
+--- a/src/port/config.cpp
++++ b/src/port/config.cpp
+@@ -205,6 +205,13 @@
+         return;
+     }
+ 
++    for (auto key : {"video.movieMode", "video.targetAspect", "video.wideMode"}) {
++        if (!j.contains(key)) continue;
++        auto& value = j[key];
++        if (!value.is_number_integer() || value < 0 ||
++            (value > 2 && !(key == std::string("video.targetAspect") && value >= 1334 && value <= 1777)))
++            value = 0;
++    }
+     // Keep an explicit legacy aspect preference until the user selects Auto.
+     if (j.contains("video.lockAspectRatio") && !j.contains("video.wideMode"))
+         j["video.wideMode"] = 1;
+--- /dev/null
++++ b/include/game/pb_geometry.h
+@@ -0,0 +1,36 @@
++#pragma once
++// target is Auto (0), exact 16:9 (1), exact 16:10 (2) or a ratio in thousandths.
++typedef struct {
++    int x, y, w, h, fit, fallback;
++    float aspect, factor;
++} PBFrame;
++
++static inline PBFrame PBLayout(int w, int h, int mode, int target, int supported, int online, int limit) {
++    PBFrame f = {0};
++    if (w <= 0 || h <= 0) return f;
++    const float native = (float)w / h, standard = 4.f/3.f, wide = 16.f/9.f;
++    const int force = mode == 2 && !online;
++    float r = native;
++    if (mode == 3) {
++        f.factor = 1.f;
++    } else {
++        if (mode == 1 || (!supported && !force)) {
++            r = standard;
++            f.fallback = mode != 1;
++        } else if (target == 1) r = wide;
++        else if (target == 2) r = 1.6f;
++        else if (target >= 1334 && target <= 1777) r = target * .001f;
++        else if (r < standard) r = standard;
++        else if (r > wide && (!force || r > 2.4f || limit)) r = wide;
++        f.factor = r * .75f;
++        f.fit = (r == standard) ? 1 : (r != native ? 2 : 0);
++    }
++    f.aspect = r;
++    f.w = native > r ? (int)(h*r + .5f) : w;
++    f.h = native < r ? (int)(w/r + .5f) : h;
++    if (f.w < 1) f.w = 1;
++    if (f.h < 1) f.h = 1;
++    f.x = (w-f.w)/2;
++    f.y = (h-f.h)/2;
++    return f;
++}
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -81,7 +81,8 @@
+ // The board overlays also contain the turn HUD and event dialogue.
+ static int AutoWideScene(int scene, int online) {
+     if (scene == DLL_mstory2dll) return omovlevtno == 0 || omovlevtno == 4;
+-    if (scene == DLL_mentdll) return omovlevtno == 0 || omovlevtno == 1 || omovlevtno == 11;
++    if (scene == DLL_mentdll) return omovlevtno == 0 || omovlevtno == 1 ||
++        omovlevtno == 3 || omovlevtno == 4 || omovlevtno == 11;
+     // A longer view of a course or maze can disclose the next turn or hazard.
+     if (online) {
+         switch (scene) {
+@@ -96,6 +97,11 @@
+     switch (scene) {
+     // Opening and mode selection have their own full-screen backgrounds.
+     case DLL_bootdll:
++    case DLL_resultdll:
++    case DLL_option:
++    case DLL_present:
++    case DLL_staffdll:
++    case DLL_mpexdll:
+     case DLL_instdll:
+     case DLL_mgmodedll:
+     case DLL_modeseldll:
+@@ -176,6 +182,11 @@
+ static int LimitWideScenery(int scene) {
+     switch (scene) {
+     case DLL_bootdll:
++    case DLL_resultdll:
++    case DLL_option:
++    case DLL_present:
++    case DLL_staffdll:
++    case DLL_mpexdll:
+     case DLL_instdll:
+     case DLL_mgmodedll:
+     case DLL_mstory2dll:
+@@ -193,32 +204,26 @@
+     }
+ }
+ 
++#include "game/pb_geometry.h"
++extern void PBSetFitRatio(float ratio);
++static PBFrame activeFrame;
+ static void UpdateViewWidth(int online) {
+-    const int mode = partyboard_wide_mode();
+-    const int supported = AutoWideScene(omcurovl, online);
+-    const int force = mode == 2 && !online;
+-    int fitWide = 0;
+-    float width = 1.0f;
+-    if (force || ((mode == 0 || mode == 2) && supported)) {
+-        AuroraWindowSize size = aurora_get_window_size();
+-        if (size.native_fb_height && size.native_fb_width) {
+-            float aspect = (float)size.native_fb_width / size.native_fb_height;
+-            // Never disclose additional scenery online beyond the supported 16:9 camera.
+-            if (aspect > 16.0f / 9.0f && (!force || aspect > 2.4f || LimitWideScenery(omcurovl))) {
+-                fitWide = 1;
+-                width = 4.0f / 3.0f;
+-            } else if (aspect > 4.0f / 3.0f) {
+-                width = aspect * 0.75f;
+-            }
+-        }
+-    }
+-    PBViewWidth = width;
++    AuroraWindowSize size = aurora_get_window_size();
++    if (!size.native_fb_height || !size.native_fb_width) return;
++    // Keep the outgoing framing during overlay handoff.
++    if (omcurovl < 0 && activeFrame.w) return;
++    activeFrame = PBLayout(size.native_fb_width, size.native_fb_height, partyboard_wide_mode(),
++        partyboard_target_aspect(), AutoWideScene(omcurovl, online), online, LimitWideScenery(omcurovl));
++    PBViewWidth = activeFrame.factor;
+     static int lastPolicy = -1;
+-    AuroraViewportPolicy policy = fitWide ? AURORA_VIEWPORT_FIT_WIDE :
+-        width > 1.0f || mode == 3 ? AURORA_VIEWPORT_STRETCH : AURORA_VIEWPORT_FIT;
+-    if (lastPolicy != (int)policy) {
++    static float lastRatio;
++    AuroraViewportPolicy policy = activeFrame.fit == 2 ? AURORA_VIEWPORT_FIT_WIDE :
++        activeFrame.fit == 1 ? AURORA_VIEWPORT_FIT : AURORA_VIEWPORT_STRETCH;
++    if (lastPolicy != (int)policy || (activeFrame.fit == 2 && lastRatio != activeFrame.aspect)) {
++        if (activeFrame.fit == 2) PBSetFitRatio(activeFrame.aspect);
+         AuroraSetViewportPolicy(policy);
+         lastPolicy = (int)policy;
++        lastRatio = activeFrame.aspect;
+     }
+ }
+ #endif
+--- a/src/game/THPSimple.c
++++ b/src/game/THPSimple.c
+@@ -538,6 +538,50 @@
+ #endif
+     return 0;
+ }
++
++#ifdef TARGET_PC
++// Sample the same decoded I8 tiles as the foreground, without a second decoder.
++// 64x48 luminance + two 32x24 chroma planes. No persistent GPU allocations.
++static unsigned TileOffset(int x, int y, int w) {
++    return ((y/4)*((w+7)/8) + x/8)*32 + (y%4)*8 + x%8;
++}
++static void SoftPlane(u8 *out, const u8 *src, int w, int h, int dw, int dh, int black) {
++    u8 small[64*48];
++    for (int y=0; y<dh; ++y) for (int x=0; x<dw; ++x) {
++        int sum=0;
++        for (int v=1; v<8; v+=2) for (int u=1; u<8; u+=2)
++            sum += src[TileOffset((8*x+u)*w/(8*dw), (8*y+v)*h/(8*dh), w)];
++        small[y*dw+x] = sum/16;
++    }
++    for (int y=0; y<dh; ++y) for (int x=0; x<dw; ++x) {
++        int sum=0, count=0;
++        for (int j=y-2; j<=y+2; ++j) for (int i=x-2; i<=x+2; ++i) {
++            if (i>=0 && i<dw && j>=0 && j<dh) { sum+=small[j*dw+i]; ++count; }
++        }
++        out[TileOffset(x,y,dw)] = (sum/count + black)/2;
++    }
++}
++void PBMovieBackground(GXRenderModeObj *render, GXColor *color, Mtx matrix, int width, int height, int edge) {
++    static u32 storage[(64*48+2*32*24)/4];
++    u8 *planes = (u8 *)storage;
++    if (SimpleControl.unk144[0].unk0C < 0 || edge <= 0) return;
++    int w=SimpleControl.unk80.unk00, h=SimpleControl.unk80.unk04;
++    if (w<16 || h<16) return;
++    for (int c=0;c<3;c++) {
++        const u8 *p = c==0 ? SimpleControl.unk144[bufIdx].unk00 :
++            c==1 ? SimpleControl.unk144[bufIdx].unk04 : SimpleControl.unk144[bufIdx].unk08;
++        if (!p) return;
++        int k=c?2:1;
++        SoftPlane(planes+(c?3072+(c-1)*768:0),p,w/k,h/k,64/k,48/k,c?128:16);
++    }
++    THPGXYuv2RgbSetup(render,color,matrix);
++    for (int side=0;side<2;++side) {
++        GXSetScissor(side ? render->fbWidth-edge : 0,0,edge,render->efbHeight);
++        THPGXYuv2RgbDraw(storage,storage+768,storage+960,-width/2,-height/2,64,48,width,height);
++    }
++    THPGXRestore();
++}
++#endif
+ 
+ s32 THPSimpleDrawCurrentFrame(GXRenderModeObj *arg0, GXColor *arg1, Mtx arg2, s32 arg3, s32 arg4, s32 arg5, s32 arg6) {
+     if (SimpleControl.unk144[0].unk0C >= 0) {
+--- a/src/game/thpmain.c
++++ b/src/game/thpmain.c
+@@ -11,7 +11,9 @@
+ #include "game/disp.h"
+ #include "dolphin/gx.h"
+ extern float PBViewWidth;
+-static int openingMovie, openingZoom, endingMovie;
++#include "port/settings.h"
++extern void PBMovieBackground(GXRenderModeObj *, GXColor *, Mtx, int, int, int);
++static int openingMovie, movieMode, endingMovie;
+ #endif
+ 
+ #ifndef TARGET_PC
+@@ -53,7 +55,8 @@
+     }
+ #ifdef TARGET_PC
+     const char *zoom = getenv("PB_OPENING_ZOOM");
+-    openingZoom = zoom && !strcmp(zoom, "1");
++    movieMode = partyboard_movie_mode();
++    if (!movieMode && zoom && !strcmp(zoom, "1")) movieMode = 1;
+     endingMovie = path && !strncmp(path, "movie/endmov_", 13);
+     openingMovie = path &&
+         (!strcmp(path, "movie/opmov_a00.thp") || !strcmp(path, "movie/opmov_s00.thp") ||
+@@ -345,12 +348,16 @@
+ #ifdef TARGET_PC
+         // Grow both axes about the movie center. The sprite projection already
+         // compensates for the wide viewport. Embedded videos keep their scale.
+-        if ((endingMovie || (openingMovie && !openingZoom)) && PBViewWidth > 1.0f) {
++        u32 sx,sy,sw,sh;
++        int edge = 0;
++        // End titles have separately timed text. Never crop them.
++        if ((endingMovie || (openingMovie && movieMode != 1)) && PBViewWidth > 1.0f) {
++            GXGetScissor(&sx,&sy,&sw,&sh);
+             // Keep the original overscan crop even if the source is wider than 576 units.
+-            int edge = (int)(HU_FB_CENTERX * (1.0f - 1.0f / PBViewWidth) + 0.5f);
+-            GXSetScissor(edge, 0, HU_FB_WIDTH - 2*edge, HU_FB_HEIGHT);
+-        }
+-        if (openingMovie && openingZoom && PBViewWidth > 1.0f) {
++            edge = (int)(HU_FB_CENTERX * (1.0f - 1.0f / PBViewWidth) + 0.5f);
++
++        }
++        if (openingMovie && movieMode == 1 && PBViewWidth > 1.0f) {
+             for (int row = 0; row < 2; ++row)
+                 for (int col = 0; col < 2; ++col)
+                     sp48[row][col] *= PBViewWidth;
+@@ -363,7 +370,17 @@
+         GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+ #ifdef TARGET_PC
+         {
++            if (edge) {
++                if (movieMode == 2) {
++                    Mtx backdrop;
++                    memcpy(backdrop,sp48,sizeof(Mtx));
++                    for (int i=0;i<2;++i) for (int j=0;j<2;++j) backdrop[i][j]*=PBViewWidth;
++                    PBMovieBackground(RenderMode,&sp8,backdrop,audioTrack.unk00,audioTrack.unk04,edge);
++                }
++                GXSetScissor(edge, 0, HU_FB_WIDTH - 2*edge, HU_FB_HEIGHT);
++            }
+             s32 frame = THPSimpleDrawCurrentFrame(RenderMode, &sp8, sp48, temp_r30, temp_r29, audioTrack.unk00, audioTrack.unk04);
++            if (edge) GXSetScissor(sx,sy,sw,sh);
+             if (frame >= 0) {
+                 THPFrame = frame;
+             }
+--- a/src/game/wipe.c
++++ b/src/game/wipe.c
+@@ -201,7 +201,7 @@
+ 	ulx = (s32)wipe->x;
+ 	lrx = wipe->x+wipe->w;
+ 	uly = (s32)wipe->y;
+-	lry = wipe->x+wipe->h+1;
++	lry = wipe->y+wipe->h+1;
+ 	MTXOrtho(proj, uly, lry, ulx, lrx, 0, 10);
+ 	GXSetProjection(proj, GX_ORTHOGRAPHIC);
+ 	MTXIdentity(modelview);
+@@ -282,7 +282,7 @@
+ 	ulx = (s32)wipe->x;
+ 	lrx = wipe->x+wipe->w;
+ 	uly = (s32)wipe->y;
+-	lry = wipe->x+wipe->h+1;
++	lry = wipe->y+wipe->h+1;
+ 	MTXOrtho(proj, uly, lry, ulx, lrx, 0, 10);
+ 	GXSetProjection(proj, GX_ORTHOGRAPHIC);
+ 	MTXIdentity(modelview);
+--- a/src/port/ui/preset.cpp
++++ b/src/port/ui/preset.cpp
+@@ -17,6 +17,8 @@
+         auto &s = getSettings();
+         s.video.lockAspectRatio.setValue(true);
+         s.video.wideMode.setValue(1);
++        s.video.targetAspect.setValue(0);
++        s.video.movieMode.setValue(0);
+         s.game.enableAchievementToasts.setValue(false);
+         s.game.enableControllerToasts.setValue(false);
+         s.game.internalResolutionScale.setValue(1);
+--- a/src/port/ui/settings.cpp
++++ b/src/port/ui/settings.cpp
+@@ -461,6 +461,36 @@
+                 .helpText = "Synchronizes the frame rate to your monitor's refresh rate.",
+                 .onChange = [](bool value) { aurora_enable_vsync(value); },
+             });
++        static const char *targets[] = {"Auto", "16:9", "16:10", "Custom (launcher)"};
++        leftPane.register_control(leftPane.add_select_button({
++            .key = "Target frame",
++            .getValue = [] {
++                int n = partyboard_target_aspect();
++                return Rml::String(targets[n >= 0 && n < 3 ? n : 3]);
++            },
++            .isModified = [] { return partyboard_target_aspect() != 0; },
++        }), rightPane, [](Pane &pane) {
++            for (int n=0;n<3;++n) pane.add_button({
++                .text=targets[n], .isSelected=[n]{ return partyboard_target_aspect()==n; },
++            }).on_pressed([n] {
++                getSettings().video.targetAspect.setValue(n);
++                getSettings().video.lockAspectRatio.setValue(true);
++                if (partyboard_wide_mode()==1) getSettings().video.wideMode.setValue(0);
++                config::Save();
++            });
++            pane.add_text("Fit supported scenes inside the window. Set custom ratios in MP4.exe.");
++        });
++        static const char *movies[] = {"Original", "Zoom", "Blurred sides"};
++        leftPane.register_control(leftPane.add_select_button({
++            .key = "Movies",
++            .getValue = [] { int n=partyboard_movie_mode(); return Rml::String(movies[n>=0 && n<3?n:0]); },
++            .isModified = [] { return partyboard_movie_mode()!=0; },
++        }), rightPane, [](Pane &pane) {
++            for (int n=0;n<3;++n) pane.add_button({
++                .text=movies[n], .isSelected=[n]{return partyboard_movie_mode()==n;},
++            }).on_pressed([n]{ getSettings().video.movieMode.setValue(n); config::Save(); });
++            pane.add_text("Zoom crops opening movies vertically. Original and blurred sides keep the entire image.");
++        });
+         static const char *formats[] = {"Auto", "Original 4:3", "Force wide (local)", "Stretch (legacy)"};
+         leftPane.register_control(leftPane.add_select_button({
+             .key = "Aspect Ratio",
+--- a/src/REL/resultDll/main.c
++++ b/src/REL/resultDll/main.c
+@@ -4,6 +4,7 @@
+ #include "game/board/player.h"
+ #include "game/data.h"
+ #include "game/disp.h"
++#include "game/pb_view.h"
+ #include "game/frand.h"
+ #include "game/gamework.h"
+ #ifndef __MWERKS__
+@@ -345,6 +346,9 @@
+     resultSprite[1].datanum = resultLetterFile[mgInfoTbl[resultMgNo].type];
+     StageSpriteCreate(resultSprite);
+     espDrawNoSet(stageSprId[0], 127);
++#ifdef TARGET_PC
++    espAttrSet(stageSprId[0], PB_SPR_COVER);
++#endif
+     anim = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_RESULT, 0x1B));
+     for (i = 0; i < 8; i++) {
+         resultNumGrpId[i] = HuSprGrpCreate(3);
+@@ -1009,6 +1013,9 @@
+     HuPrcVSleep();
+     sprId = espEntry(0x860020, 5000, 0);
+     espPosSet(sprId, 288.0, 240.0);
++#ifdef TARGET_PC
++    espAttrSet(sprId, PB_SPR_COVER);
++#endif
+     espAttrReset(sprId, HUSPR_ATTR_DISPOFF);
+     Hu3DBGColorSet(0, 0, 0);
+     WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, 20);

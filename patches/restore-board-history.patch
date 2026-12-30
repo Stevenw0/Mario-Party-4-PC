@@ -1,0 +1,104 @@
+--- a/src/game/board/main.c
++++ b/src/game/board/main.c
+@@ -53,14 +53,25 @@
+     u32 version, board, turn, limit, seats, random, dice, boardRandom;
+     SystemState system;
+     PlayerState players[4];
++    s16 games[16];
++    u8 next[4];
+ } TurnState;
++extern void BoardHistoryLoad(const s16 *, const u8 *);
++extern void BoardHistorySave(s16 *, u8 *);
++enum { TurnV2Size = 444 };
++_Static_assert(sizeof(TurnState)==TurnV2Size+36, "Unexpected turn layout");
+ static TurnState saved;
+ static int resumeStage, pendingTurn, lastTurn;
+ 
+ int OnlineLoadTurn(const void *src, unsigned len) {
+-    if(len != sizeof saved || !getenv("PB_SEATS")) return 0;
++    if((len != sizeof saved && len != TurnV2Size) || !getenv("PB_SEATS")) return 0;
++    memset(&saved,0,sizeof saved);
+     memcpy(&saved,src,len);
+-    if(saved.version!=2 || saved.board>=6 || saved.turn<1 || saved.limit>50 ||
++    if(saved.version!=(len==TurnV2Size ? 2 : 3)) return 0;
++    if(saved.next[0]>=8 || saved.next[1]>=3 || saved.next[2]>=3 || saved.next[3]>=2) return 0;
++    for(int i=0;i<16;i++)
++        if(saved.games[i] && (saved.games[i]<401 || saved.games[i]>464)) return 0;
++    if(saved.board>=6 || saved.turn<1 || saved.limit>50 ||
+        saved.turn>saved.limit || saved.seats!=atoi(getenv("PB_SEATS")) ||
+        saved.system.board!=saved.board || saved.system.turn!=saved.turn ||
+        saved.system.max_turn!=saved.limit || saved.system.player_curr!=0 || !saved.system.party) return 0;
+@@ -94,14 +105,16 @@
+     if(!pendingTurn) return 0;
+     pendingTurn=0;
+     *out=&saved;
+-    return sizeof saved;
++    return saved.version==2 ? TurnV2Size : sizeof saved;
+ }
+ 
+ static void CaptureTurn(void) {
+     if(!OnlineEnabled() || !GWPartyGet() || GWSystem.board>=6 || GWSystem.player_curr!=0 ||
+        !GWSystem.turn || GWSystem.turn>GWSystem.max_turn || GWSystem.turn<=lastTurn ||
+        _CheckFlag(FLAG_ID_MAKE(1,11))) return;
+-    saved.version=2;
++    // Echo a restored legacy checkpoint byte-for-byte before upgrading next turn.
++    if(lastTurn || saved.version!=2) saved.version=3;
++    BoardHistorySave(saved.games,saved.next);
+     saved.board=GWSystem.board;
+     saved.turn=lastTurn=GWSystem.turn;
+     saved.limit=GWSystem.max_turn;
+@@ -517,6 +530,7 @@
+         ApplyTurn();
+         OnlineSeed(saved.random);
+         rnd_seed=saved.dice;
++        BoardHistoryLoad(saved.games,saved.next);
+         boardRandSeed=saved.boardRandom;
+         resumeStage=0;
+     }
+@@ -1527,9 +1541,10 @@
+ #ifdef TARGET_PC
+     extern int OnlineEnabled(void);
+     extern u32 OnlineRandomState(void);
+-    extern u32 GlobalCounter;
+     if (OnlineEnabled()) {
+-        boardRandSeed = OnlineRandomState() ^ GlobalCounter ^ 0xC106A27Du;
++        // Process frame counts restart on resume. Mix only checkpointed state.
++        boardRandSeed = OnlineRandomState() ^ ((u32)GWSystem.board << 16)
++                      ^ (u32)GWSystem.turn ^ 0xC106A27Du;
+         return;
+     }
+ #endif
+--- a/src/game/board/mg_setup.c
++++ b/src/game/board/mg_setup.c
+@@ -1221,6 +1221,31 @@
+     }
+ }
+ 
++#ifdef TARGET_PC
++// Save the four recent-game rings and their next insertion positions.
++void BoardHistorySave(s16 *games, u8 *next) {
++    memcpy(games, mgPlay4P, sizeof mgPlay4P);
++    memcpy(games+8, mgPlay1Vs3, sizeof mgPlay1Vs3);
++    memcpy(games+11, mgPlay2Vs2, sizeof mgPlay2Vs2);
++    memcpy(games+14, mgPlayBattle, sizeof mgPlayBattle);
++    next[0]=mgPlay4PLen;
++    next[1]=mgPlay1Vs3Len;
++    next[2]=mgPlay2Vs2Len;
++    next[3]=mgPlayBattleLen;
++}
++
++void BoardHistoryLoad(const s16 *games, const u8 *next) {
++    memcpy(mgPlay4P, games, sizeof mgPlay4P);
++    memcpy(mgPlay1Vs3, games+8, sizeof mgPlay1Vs3);
++    memcpy(mgPlay2Vs2, games+11, sizeof mgPlay2Vs2);
++    memcpy(mgPlayBattle, games+14, sizeof mgPlayBattle);
++    mgPlay4PLen=next[0];
++    mgPlay1Vs3Len=next[1];
++    mgPlay2Vs2Len=next[2];
++    mgPlayBattleLen=next[3];
++}
++#endif
++
+ void BoardMGSetupPlayClear(void) {
+     mgPlay4PLen = mgPlay1Vs3Len = mgPlay2Vs2Len = mgPlayBattleLen = 0;
+     memset(mgPlay4P, 0, sizeof(mgPlay4P));

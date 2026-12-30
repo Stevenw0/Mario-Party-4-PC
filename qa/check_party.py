@@ -16,12 +16,15 @@ for pc in ('0','1'):
     saves={}
     for file in (root/bank).glob('*.mp4turn'):
         raw=file.read_bytes()
-        assert len(raw)==(571 if mode.startswith('X') else 564)
-        assert raw[:32]==hashlib.sha256(raw[32:]).digest() and raw[476:480]==b'MP4S'
-        assert raw[544:-13].rstrip()==mode.encode()
-        state=raw[32:476]
+        version = struct.unpack_from('<I',raw,32)[0]
+        assert version in (2,3)
+        extra = 36 if version == 3 else 0
+        assert len(raw)==(571 if mode.startswith('X') else 564)+extra
+        assert raw[:32]==hashlib.sha256(raw[32:]).digest() and raw[476+extra:480+extra]==b'MP4S'
+        assert raw[544+extra:-13].rstrip()==mode.encode()
+        state=raw[32:476+extra]
         v,b,t,limit,players=struct.unpack_from('<5I',state)
-        assert (v,b,limit,players)==(2,board,turns,2) and t not in saves
+        assert (v,b,limit,players)==(version,board,turns,2) and t not in saves
         assert state[36]==t and state[37]==limit
         # The checkpoint precedes the last-five ceremony on its first turn.
         assert bool(state[32+0x3a+1]&1)==(t>turns-4),(t,state[123-32])

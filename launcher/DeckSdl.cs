@@ -63,7 +63,28 @@ sealed partial class Deck {
     [StructLayout(LayoutKind.Sequential)] struct Rect {public int x,y,w,h;}
     readonly Dictionary<uint,IntPtr> pads=new();
     IntPtr window;
+    [DllImport(Lib)] static extern byte SDL_GetWindowSizeInPixels(IntPtr win,out int w,out int h);
     Rect view;
+    double pixelX,pixelY;
+    void LayoutCanvas(int w,int h,int pixelsW,int pixelsH){
+        view=default;
+        if(w<=0 || h<=0 || pixelsW<=0 || pixelsH<=0)return;
+        pixelX=(double)pixelsW/w;
+        pixelY=(double)pixelsH/h;
+        double scale=Math.Min((double)pixelsW/DeckCanvas.W,(double)pixelsH/DeckCanvas.H);
+        view.w=(int)Math.Round(DeckCanvas.W*scale);
+        view.h=(int)Math.Round(DeckCanvas.H*scale);
+        view.x=(pixelsW-view.w)/2;
+        view.y=(pixelsH-view.h)/2;
+    }
+    bool CanvasPoint(double mouseX,double mouseY,out int x,out int y){
+        x=y=-1;
+        double px=mouseX*pixelX-view.x, py=mouseY*pixelY-view.y;
+        if(!(px>=0 && py>=0 && px<view.w && py<view.h))return false;
+        x=(int)(px*DeckCanvas.W/view.w);
+        y=(int)(py*DeckCanvas.H/view.h);
+        return true;
+    }
     bool textMode;
     string held="";
     long nextRepeat;
@@ -158,22 +179,18 @@ sealed partial class Deck {
             if(page=="home" && editing==null && confirm==null)Input(F(28)>0?"previous":"next");
             else Input(F(28)>0?"up":"down");
         }
-        if(kind==0x400 && drop==null && editing==null && confirm==null && view.w>0 && view.h>0 &&
+        if(kind!=0x400 && kind!=0x401)return;
+        if(!CanvasPoint(F(28),F(32),out int x,out int y))return;
+        if(kind==0x400 && drop==null && editing==null && confirm==null &&
             page is "settings" or "rules" or "review" or "bindings" or "input" or "general" or "display" or "audio"){
-            int x=(int)((F(28)-view.x)*DeckCanvas.W/view.w);
-            int y=(int)((F(32)-view.y)*DeckCanvas.H/view.h);
             int n=first+(y-128)/66;
             if(x>=52 && x<655 && y>=128 && y<590 && n<rows.Count && index!=n){index=n;dirty=true;}
         }
-        if(kind==0x400 && drop?.Describe!=null && view.w>0 && view.h>0){
-            int x=(int)((F(28)-view.x)*DeckCanvas.W/view.w);
-            int y=(int)((F(32)-view.y)*DeckCanvas.H/view.h);
+        if(kind==0x400 && drop?.Describe!=null){
             if(x>=229 && x<647 && y>=DropY && y<DropY+Visible*48){cursor=top+(y-DropY)/48;dirty=true;}
         }
-        if(kind==0x401 && view.w>0 && view.h>0){
+        if(kind==0x401){
             if(Marshal.ReadByte(e,24)==3){Input("back");return;}
-            int x=(int)((F(28)-view.x)*DeckCanvas.W/view.w);
-            int y=(int)((F(32)-view.y)*DeckCanvas.H/view.h);
             Click(x,y);
         }
     }
@@ -220,9 +237,8 @@ sealed partial class Deck {
                     dirty=false;
                     Draw(canvas);canvas.Flush();
                     SDL_GetWindowSize(window,out w,out h);
-                    double f=Math.Min(w/1080d,h/680d);
-                    view.w=(int)(1080*f);view.h=(int)(680*f);
-                    view.x=(w-view.w)/2;view.y=(h-view.h)/2;
+                    SDL_GetWindowSizeInPixels(window,out int pixelsW,out int pixelsH);
+                    LayoutCanvas(w,h,pixelsW,pixelsH);
                     var dst=SDL_GetWindowSurface(window);
                     if(dst!=IntPtr.Zero && view.w>0 && view.h>0){
                         SDL_FillSurfaceRect(dst,IntPtr.Zero,0xff0c1222);

@@ -145,7 +145,7 @@ sealed partial class Room {
         var stream=peer.Stream;
         await stream.WriteAsync(Packet(new Roster(RoomName,owners,elapsedFrames,peer.Ping)),cancel);
         byte response=await Signal(stream,cancel);
-        if(response==3 && initial.Length==444){
+        if(response==3 && Valid(initial)){
             Status(peer.Name+T(" · envoi du tour "," · sending turn ")+Word(initial,8));
             await stream.WriteAsync(initial,cancel);
             response=await Signal(stream,cancel);
@@ -176,8 +176,12 @@ sealed partial class Room {
             catch(InvalidDataException){
                 Status(T("Synchronisation du tour de l’hôte","Syncing the host’s turn"));
                 await stream.WriteAsync(new byte[]{3},cancel);
-                byte[] state=new byte[444];
+                byte[] state=new byte[TurnV2];
                 await stream.ReadExactlyAsync(state,cancel);
+                if(Word(state,0)==3){
+                    Array.Resize(ref state,TurnV3);
+                    await stream.ReadExactlyAsync(state.AsMemory(TurnV2),cancel);
+                }
                 if(!Valid(state) || Word(state,16)!=total || Rules+"-"+Key(state)!=ResumeKey)
                     throw new InvalidDataException("Tour reçu invalide.");
                 string file=Path.Combine(Folder,"profile",Bank(Rules),$"sync-{Guid.NewGuid():N}.mp4turn");

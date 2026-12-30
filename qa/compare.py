@@ -16,10 +16,11 @@ for j in range(2):
  for p in (d/directory).glob('*.mp4turn'):
   raw=p.read_bytes()
   v,b,k,m,n=struct.unpack_from('<5I',raw,32)
-  assert (v,b,m,n)==(2,1,turns,2) and len(raw) in (564,483 if mode.startswith("P") else 476) and raw[:32]==hashlib.sha256(raw[32:]).digest()
-  if len(raw)==564: assert raw[476:480]==b'MP4S' and raw[544:551].rstrip()==mode.encode()
+  extra=36 if v==3 else 0
+  assert v in (2,3) and (b,m,n)==(1,turns,2) and (len(raw)==564+extra or (v==2 and len(raw)==(483 if mode.startswith("P") else 476))) and raw[:32]==hashlib.sha256(raw[32:]).digest()
+  if len(raw)==564+extra: assert raw[476+extra:480+extra]==b'MP4S' and raw[544+extra:551+extra].rstrip()==mode.encode()
   elif mode.startswith("P"): assert raw[476:]==mode.encode()
-  bank[k]=raw[32:476]
+  bank[k]=raw[32:476+extra]
  states.append(bank)
  f,=(d/'Diagnostics').glob('*.csv')
  data.append({int(r[0]):list(map(int,r[1:6])) for r in list(csv.reader(f.read_text('utf-8-sig').splitlines(),delimiter=';'))[1:] if len(r)==7 and r[6]=='mesure'})

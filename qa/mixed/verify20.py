@@ -12,11 +12,13 @@ for j in range(2):
     profile=root/str(j)/'profile'
     for f in (profile/'Tours').glob('*.mp4turn'):
         raw=f.read_bytes()
-        assert len(raw) in (476,564) and hashlib.sha256(raw[32:]).digest()==raw[:32]
+        assert len(raw) in (476,564,600) and hashlib.sha256(raw[32:]).digest()==raw[:32]
         ver,board,t,turns,seats=struct.unpack_from('<5I',raw,32)
-        assert (ver,board,turns,seats)==(2,1,20,2) and t not in bank
-        if len(raw)==564: assert raw[476:480]==b'MP4S' and raw[544:551].rstrip()==b'C'
-        bank[t]=raw[32:476]
+        extra=36 if ver==3 else 0
+        assert (ver==2 and len(raw)<=564 or ver==3 and len(raw)==600)
+        assert (board,turns,seats)==(1,20,2) and t not in bank
+        if len(raw)==564+extra: assert raw[476+extra:480+extra]==b'MP4S' and raw[544+extra:551+extra].rstrip()==b'C'
+        bank[t]=raw[32:476+extra]
     states.append(bank)
     f,=(profile/'Diagnostics').glob('*.csv')
     with f.open(encoding='utf-8-sig') as file:

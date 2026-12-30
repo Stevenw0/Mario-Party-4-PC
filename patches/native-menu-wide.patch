@@ -1,0 +1,254 @@
+--- a/include/game/pb_view.h
++++ b/include/game/pb_view.h
+@@ -4,6 +4,7 @@
+ #define PB_SPR_FRAME 0x200
+ #define PB_SPR_LEFT 0x400
+ #define PB_SPR_RIGHT 0x800
++#define PB_SPR_COVER 0x1000
+ #define PB_MODEL_SAFE 0x2000000
+ #define PB_MODEL_BACKDROP 0x1000000
+ #endif
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -80,6 +80,8 @@
+ // Only widen scenes where extending the camera preserves the playable area.
+ // The board overlays also contain the turn HUD and event dialogue.
+ static int AutoWideScene(int scene, int online) {
++    if (scene == DLL_mstory2dll) return omovlevtno == 0 || omovlevtno == 4;
++    if (scene == DLL_mentdll) return omovlevtno == 0 || omovlevtno == 1 || omovlevtno == 11;
+     // A longer view of a course or maze can disclose the next turn or hazard.
+     if (online) {
+         switch (scene) {
+@@ -92,6 +94,11 @@
+         }
+     }
+     switch (scene) {
++    // Opening and mode selection have their own full-screen backgrounds.
++    case DLL_bootdll:
++    case DLL_instdll:
++    case DLL_mgmodedll:
++    case DLL_modeseldll:
+     case DLL_w01dll:
+     case DLL_w02dll:
+     case DLL_w03dll:
+@@ -168,6 +175,12 @@
+ // intact on ultrawide displays, including when local wide mode is forced.
+ static int LimitWideScenery(int scene) {
+     switch (scene) {
++    case DLL_bootdll:
++    case DLL_instdll:
++    case DLL_mgmodedll:
++    case DLL_mstory2dll:
++    case DLL_mentdll:
++    case DLL_modeseldll:
+     case DLL_m411dll:
+     case DLL_m414dll:
+     case DLL_m421dll:
+--- a/src/game/sprput.c
++++ b/src/game/sprput.c
+@@ -9,6 +9,7 @@
+ 
+ #ifdef TARGET_PC
+ #include <assert.h>
++#include "game/object.h"
+ extern int PartyButtonAtlas(const ANIMDATA *);
+ extern int PartyButtonMask(HUSPRITE *);
+ static int promptMask;
+@@ -70,7 +71,10 @@
+     extern float PBViewWidth;
+     const int anchor = (sprite->attr & PB_SPR_LEFT) ? -1 : (sprite->attr & PB_SPR_RIGHT) ? 1 : 0;
+     const float shift = anchor * HU_DISP_CENTERX * 0.5f * (PBViewWidth - 1.0f);
+-    if (PBViewWidth > 1.0f && !(sprite->attr & (HUSPR_ATTR_FUNC | PB_SPR_FRAME)) && !anchor) {
++    // The instruction panel slides in from offstage. Clip its text callback
++    // with its frame, leaving full-screen callbacks in other scenes alone.
++    const int fullCallback = (sprite->attr & HUSPR_ATTR_FUNC) && omcurovl != DLL_instdll;
++    if (PBViewWidth > 1.0f && !fullCallback && !(sprite->attr & (PB_SPR_FRAME | PB_SPR_COVER)) && !anchor) {
+         const float left = (sprite->scissorX - HU_FB_CENTERX) / PBViewWidth;
+         const float right = left + sprite->scissorW / PBViewWidth;
+         const int x0 = (int)(HU_FB_CENTERX + left + 0.5f);
+@@ -147,7 +151,13 @@
+         if (PBViewWidth > 1.0f) {
+             // Animated camera borders track the entire viewport. Scores keep their
+             // original size and follow the center of the corresponding half.
+-            if (sprite->attr & PB_SPR_FRAME) {
++            // Static opening artwork fills the wider canvas with a uniform
++            // crop about its center. Never widen the text or the mode banner.
++            if (sprite->attr & PB_SPR_COVER) {
++                for (int row = 0; row < 2; ++row)
++                    for (int col = 0; col < 2; ++col)
++                        modelview[row][col] *= PBViewWidth;
++            } else if (sprite->attr & PB_SPR_FRAME) {
+                 modelview[0][0] *= PBViewWidth;
+                 modelview[0][1] *= PBViewWidth;
+                 modelview[0][3] = HU_DISP_CENTERX + (modelview[0][3] - HU_DISP_CENTERX) * PBViewWidth;
+--- a/src/game/thpmain.c
++++ b/src/game/thpmain.c
+@@ -6,6 +6,13 @@
+ #include "game/sprite.h"
+ 
+ #include <string.h>
++#ifdef TARGET_PC
++#include <stdlib.h>
++#include "game/disp.h"
++#include "dolphin/gx.h"
++extern float PBViewWidth;
++static int openingMovie, openingZoom, endingMovie;
++#endif
+ 
+ #ifndef TARGET_PC
+ #define THP_DECODE_STACK_SIZE 0x2000
+@@ -44,6 +51,14 @@
+     if (THPProc == 0) {
+         return -1;
+     }
++#ifdef TARGET_PC
++    const char *zoom = getenv("PB_OPENING_ZOOM");
++    openingZoom = zoom && !strcmp(zoom, "1");
++    endingMovie = path && !strncmp(path, "movie/endmov_", 13);
++    openingMovie = path &&
++        (!strcmp(path, "movie/opmov_a00.thp") || !strcmp(path, "movie/opmov_s00.thp") ||
++         !strcmp(path, "movie/opmov_c00.thp"));
++#endif
+     temp_r31 = HuSprFuncCreate(THPViewSprFunc, prio);
+     if (temp_r31 == -1) {
+         return -1;
+@@ -327,6 +342,20 @@
+         else {
+             MTXScale(sp48, arg0->scale.x, arg0->scale.y, 1.0f);
+         }
++#ifdef TARGET_PC
++        // Grow both axes about the movie center. The sprite projection already
++        // compensates for the wide viewport. Embedded videos keep their scale.
++        if ((endingMovie || (openingMovie && !openingZoom)) && PBViewWidth > 1.0f) {
++            // Keep the original overscan crop even if the source is wider than 576 units.
++            int edge = (int)(HU_FB_CENTERX * (1.0f - 1.0f / PBViewWidth) + 0.5f);
++            GXSetScissor(edge, 0, HU_FB_WIDTH - 2*edge, HU_FB_HEIGHT);
++        }
++        if (openingMovie && openingZoom && PBViewWidth > 1.0f) {
++            for (int row = 0; row < 2; ++row)
++                for (int col = 0; col < 2; ++col)
++                    sp48[row][col] *= PBViewWidth;
++        }
++#endif
+         mtxTransCat(sp48, arg0->pos.x, arg0->pos.y, 0.0f);
+         MTXConcat(*arg0->groupMtx, sp48, sp48);
+         temp_r30 = -((s32)audioTrack.unk00 / 2);
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -1,4 +1,5 @@
+ #include "ext_math.h"
++#include "game/pb_view.h"
+ #include "game/audio.h"
+ #include "game/chrman.h"
+ #include "game/data.h"
+@@ -285,6 +286,11 @@
+          }
+          #endif
+      repeat:
++#ifdef TARGET_PC
++         // Clear the extra area behind the unscaled splash sprites.
++         if (partyboard_version_is_pal()) Hu3DBGColorSet(206, 206, 206);
++         else Hu3DBGColorSet(255, 255, 255);
++#endif
+          HuSprAttrReset(group, 0, HUSPR_ATTR_DISPOFF);
+          WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, 30);
+          while (WipeStatGet()) {
+@@ -397,6 +403,9 @@
+          }
+          HuSprAttrSet(group, 0, HUSPR_ATTR_DISPOFF);
+          HuSprAttrSet(group, 1, HUSPR_ATTR_DISPOFF);
++#ifdef TARGET_PC
++         Hu3DBGColorSet(0, 0, 0);
++#endif
+          group_thp = HuSprGrpCreate(1);
+          sprite_thp = HuTHPSprCreateVol("movie/opmov_a00.thp", 0, 100, 122);
+          HuSprGrpMemberSet(group_thp, 0, sprite_thp);
+@@ -721,6 +730,10 @@
+      sprite = HuSprCreate(sprite_data, 0, 0);
+      HuSprGrpMemberSet(bootGrpId, 0, sprite);
+      HuSprAttrSet(bootGrpId, 0, HUSPR_ATTR_DISPOFF);
++#ifdef TARGET_PC
++     // Only the background plate follows the viewport. Keep the logo, text and prompts centered.
++     HuSprAttrSet(bootGrpId, 0, PB_SPR_COVER);
++#endif
+      HuSprDrawNoSet(bootGrpId, 0, 127);
+      HuSprPosSet(bootGrpId, 0, 288, 240);
+      sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_COPYRIGHT_ANM));
+--- a/src/REL/instDll/main.c
++++ b/src/REL/instDll/main.c
+@@ -1,4 +1,5 @@
+ #include "game/disp.h"
++#include "game/pb_view.h"
+ #include "game/frand.h"
+ #include "game/gamework_data.h"
+ #include "game/hu3d.h"
+@@ -210,6 +211,10 @@
+     HuSprGrpMemberSet(grpId, 0, sprId);
+     HuSprGrpDrawNoSet(grpId, 127);
+     HuSprPosSet(grpId, 0, 288, 240);
++#ifdef TARGET_PC
++    // Only the dotted backdrop fills the frame. The box and controls stay centered.
++    HuSprAttrSet(grpId, 0, PB_SPR_COVER);
++#endif
+     if (GWMGTypeGet() == -1) {
+         picFile = mgInfoTbl[instMgNo].inst_pic[0];
+     }
+--- a/src/REL/mgmodedll/mgmode.c
++++ b/src/REL/mgmodedll/mgmode.c
+@@ -1,4 +1,7 @@
+ #include "REL/mgmodedll.h"
++#ifdef TARGET_PC
++#include "game/pb_view.h"
++#endif
+ #include "game/audio.h"
+ #include "game/disp.h"
+ #ifndef __MWERKS__
+@@ -1136,7 +1139,17 @@
+     s16 i;
+     fn_1_65EC();
+     fn_1_267E8(lbl_1_data_490);
++#ifdef TARGET_PC
++    // The rotating menu stores an extra face outside the original viewport.
++    for (i = 0; i < 4; ++i)
++        Hu3DModelAttrSet(lbl_1_bss_2C80[i + 9], PB_MODEL_SAFE);
++#endif
+     fn_1_26A78(lbl_1_data_768);
++#ifdef TARGET_PC
++    // Fill the stage with the list and records wallpapers only.
++    espAttrSet(lbl_1_bss_2C2C[3], PB_SPR_COVER);
++    espAttrSet(lbl_1_bss_2C2C[28], PB_SPR_COVER);
++#endif
+     Hu3DMotionSet(lbl_1_bss_2C80[2], lbl_1_bss_2C66[4]);
+     Hu3DMotionTimeSet(lbl_1_bss_2C80[0], 0);
+     Hu3DModelAttrSet(lbl_1_bss_2C80[0], HU3D_MOTATTR_PAUSE);
+--- a/src/REL/modeseldll/datalist.c
++++ b/src/REL/modeseldll/datalist.c
+@@ -1,4 +1,5 @@
+ #include "REL/modeseldll.h"
++#include "game/pb_view.h"
+ 
+ #ifndef __MWERKS__
+ #include "game/esprite.h"
+@@ -94,6 +95,11 @@
+ 			Hu3DModelRotSetV(model, &list->rot);
+ 			Hu3DModelScaleSetV(model, &list->scale);
+ 		}
++#ifdef TARGET_PC
++        // Card slot models slide just outside the original canvas and stay there.
++        if (model_list == lbl_1_data_428 && i < 6 && lbl_1_bss_19A[i] >= 0)
++            Hu3DModelAttrSet(lbl_1_bss_19A[i], PB_MODEL_SAFE);
++#endif
+ 		if(list->type == 0 && list->mot_link != -1) {
+ 			Hu3DMotionSet(lbl_1_bss_19A[i], lbl_1_bss_16A[list->mot_link]);
+ 		}
+@@ -119,6 +125,10 @@
+ 		espTPLvlSet(sprite, list->color.a/255.0f);
+ 		espPriSet(sprite, list->prio);
+ 		espAttrSet(sprite, list->attr);
++#ifdef TARGET_PC
++        if (sprite_list == lbl_1_data_93C && (i == 0 || i == 9))
++            espAttrSet(sprite, PB_SPR_COVER);
++#endif
+ 	}
+ 	HuSprGrpScissorSet(espGrpIDGet(), 0, 16, 640, 448);
+ }

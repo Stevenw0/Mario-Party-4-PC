@@ -155,10 +155,11 @@ sealed partial class Deck {
             bool on=i==index;
             var row=rows[i];
             c.Box(52,y,598,58,on?mint:panel,14);
-            Text(row.Label,75,y+14,21,on?dark:ink,row.Value==""?506:320,true);
+            bool disabled=row.Value=="—" && !choices.ContainsKey(i);
+            Text(row.Label,75,y+14,21,on?dark:disabled?soft:ink,row.Value==""?506:320,true);
 
             Text(row.Value,604,y+16,18,on?dark:soft,196,true,1);
-            if(row.Value is not ("+" or "−"))Text(choices.ContainsKey(i)?"⌄":"›",627,y+8,28,on?dark:soft,24,true,2);
+            if(!disabled && row.Value is not ("+" or "−"))Text(choices.ContainsKey(i)?"⌄":"›",627,y+8,28,on?dark:soft,24,true,2);
         }
         if(rows.Count>7){
             c.Box(666,128,4,454,panel,2);
@@ -262,11 +263,17 @@ sealed partial class Deck {
             int height=preset switch{12=>127,13=>125,14=>124,_=>144};
             int y0=218-height/2;
             c.Box(856-width/2,y0,width,height,0x0C1426,8);
-            int modeValue=(int?)settings["video.wideMode"]??(settings.ContainsKey("video.lockAspectRatio")?1:0);
-            bool original=modeValue==1 && ((bool?)settings["video.lockAspectRatio"]??true);
-            bool fitWide=modeValue==0 && ((bool?)settings["video.lockAspectRatio"]??true);
-            int active=original?height*4/3:fitWide?Math.Min(width,height*16/9):width;
-            c.Box(856-active/2+5,y0+5,active-10,height-10,0x465FCA,5);
+            int modeValue=ReadDisplayInt("video.wideMode",settings.ContainsKey("video.lockAspectRatio")?1:0);
+            bool locked=settings["video.lockAspectRatio"] is not System.Text.Json.Nodes.JsonValue v || !v.TryGetValue<bool>(out var enabled) || enabled;
+            double aspect=(double)width/height;
+            double r=!locked?aspect:modeValue==1?4d/3:TargetAspect switch{
+                1=>16d/9,2=>1.6,0=>Math.Clamp(aspect,4d/3,16d/9),_=>TargetAspect/1000d};
+            int active=Math.Min(width,(int)Math.Round(height*r)), activeH=Math.Min(height,(int)Math.Round(width/r));
+            bool previewFilm=rows[index].Label==L("Movies","Filme","Vidéos","Vídeos","Filmati");
+            int movie=previewFilm && locked && modeValue!=1?(drop==null?MovieMode:cursor):1;
+            int movieW=movie==1?active:Math.Min(active,activeH*4/3);
+            if(movie==2)c.Box(856-active/2+4,218-activeH/2+4,active-8,activeH-8,0x354570,5);
+            c.Box(856-movieW/2+5,218-activeH/2+5,movieW-10,activeH-10,0x465FCA,5);
             Die(822,177,70,5,mint,dark);
             Text((bool?)settings["video.enableFullscreen"]==true?T("Plein écran","Fullscreen"):maximizeGame?L("Maximized","Maximiert","Maximisée","Maximizada","Massimizzata"):sizes[preset],856,301,17,0xffffff,300,true,2);
         }

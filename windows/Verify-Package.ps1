@@ -29,6 +29,15 @@ try {
         $stream=$zip.GetEntry($name).Open()
         try {$digest=(Get-FileHash -InputStream $stream).Hash} finally {$stream.Dispose()}
         if($digest -ne $files[$name]){throw "Checksum mismatch: $name"}
+        if($name -in 'Jeu/bootDll.dll','Jeu/dol.dll'){
+            $reader=[IO.BinaryReader]::new($zip.GetEntry($name).Open())
+            try {
+                $binary=[Text.Encoding]::ASCII.GetString($reader.ReadBytes([int]$zip.GetEntry($name).Length))
+                if($binary -cmatch '(PB_CLIP|PB_LAST|PB_QA_LIMIT|PB_TIMING_TEST|av\.csv|restored\.bin)\x00'){
+                    throw "Test instrumentation in $name"
+                }
+            } finally {$reader.Dispose()}
+        }
         if($expected.ContainsKey($name)){
             if($digest -ne $expected[$name]){throw "Dependency changed since baseline, review required: $name"}
             $expected.Remove($name)

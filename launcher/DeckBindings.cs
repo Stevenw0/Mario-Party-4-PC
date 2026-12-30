@@ -51,6 +51,8 @@ sealed partial class Deck {
         var config=Read(Path.Combine(root,"config.json"));
         var prefs=Read(Path.Combine(root,"launcher.json"));
         bool maximize=(bool?)prefs["maximizeGame"]??((int?)config["video.windowPreset"]??0)==0;
+        app.Environment.Remove("PB_OPENING_ZOOM");
+        if(config["video.movieMode"] is JsonValue film ? film.TryGetValue<int>(out var framed) && framed==1 : !config.ContainsKey("video.movieMode") && (bool?)prefs["openingZoom"]==true)app.Environment["PB_OPENING_ZOOM"]="1";
         app.Environment.Remove("PB_MAXIMIZE");
         if(maximize && (bool?)config["video.enableFullscreen"]!=true)app.Environment["PB_MAXIMIZE"]="1";
         for(int p=0;p<4;p++)foreach(string prefix in new[]{"PB_PAD","PB_KEYS"}){

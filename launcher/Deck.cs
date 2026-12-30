@@ -77,7 +77,9 @@ sealed partial class Deck {
     }
     void Reload(){
         settings=Read(config);
-        maximizeGame=savedMaximize=(bool?)Read(preferences)["maximizeGame"]??((int?)settings["video.windowPreset"]??0)==0;
+        var launchPrefs=Read(preferences);
+        openingZoom=savedOpeningZoom=ReadDisplayInt("video.movieMode", (bool?)launchPrefs["openingZoom"]==true?1:0)==1;
+        maximizeGame=savedMaximize=(bool?)launchPrefs["maximizeGame"]??((int?)settings["video.windowPreset"]??0)==0;
         SelectDisc((string)settings["backend.isoPath"]??"");
     }
     void Preferences(){
@@ -104,9 +106,11 @@ sealed partial class Deck {
         }
         if(File.Exists(config) && !JsonNode.DeepEquals(settings,Read(config)) && (!launching || !File.Exists(config+".deck-backup")))
             File.Copy(config,config+".deck-backup",true);
+        if(openingZoom && !settings.ContainsKey("video.movieMode"))settings["video.movieMode"]=1;
+        openingZoom=MovieMode==1;
         Write(config,settings);
-        var prefs=Read(preferences);prefs["maximizeGame"]=maximizeGame;Write(preferences,prefs);
-        savedMaximize=maximizeGame;Preferences();
+        var prefs=Read(preferences);prefs["maximizeGame"]=maximizeGame;prefs["openingZoom"]=openingZoom;Write(preferences,prefs);
+        savedMaximize=maximizeGame;savedOpeningZoom=openingZoom;Preferences();
     }
     void Go(string next){
         drop=null;
@@ -122,7 +126,7 @@ sealed partial class Deck {
         if(editing!=null){editing=null;buffer="";accept=null;dirty=true;return;}
         if(page=="settings" && section!=""){section="";index=sectionIndex;Rebuild();return;}
         if(job!=null && page!="chat"){Stop();return;}
-        if(page=="settings" && (maximizeGame!=savedMaximize || !JsonNode.DeepEquals(settings,Read(config)) || disc!=((string)settings["backend.isoPath"]??"") || compact!=((bool?)Read(preferences)["compact"]??false))){
+        if(page=="settings" && (maximizeGame!=savedMaximize || openingZoom!=savedOpeningZoom || !JsonNode.DeepEquals(settings,Read(config)) || disc!=((string)settings["backend.isoPath"]??"") || compact!=((bool?)Read(preferences)["compact"]??false))){
             Ask(T("Enregistrer avant de revenir ?","Save before leaving?"),()=>{Save(false);Back();});return;
         }
         if(history.Count==0){RequestExit();return;}

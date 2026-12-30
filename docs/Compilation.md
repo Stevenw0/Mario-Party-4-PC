@@ -52,7 +52,16 @@ git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/eco
 git -C partyboard apply --ignore-space-change ../patches/advanced.patch
 git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/advanced-card.patch
 git -C partyboard apply --ignore-space-change ../patches/preferences.patch
+git -C partyboard apply --ignore-space-change ../patches/native-menu-wide.patch
+git -C partyboard apply --ignore-space-change ../patches/native-battle-selection.patch
+git -C partyboard apply --ignore-space-change ../patches/native-story-region.patch
 git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/preferences-aurora.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/native-frame-aurora.patch
+git -C partyboard apply --ignore-space-change ../patches/native-presentation.patch
+git -C partyboard apply --ignore-space-change ../patches/native-secondary-scenes.patch
+git -C partyboard apply --ignore-space-change ../patches/restore-board-history.patch
+git -C partyboard apply --ignore-space-change ../patches/movie-captions.patch
+git -C partyboard apply --ignore-space-change ../patches/water-panels.patch
 git -C partyboard apply --ignore-space-change ../patches/public-ui.patch
 ./Build.ps1 -Configure
 ./launcher/compile.ps1 -Production
@@ -66,7 +75,7 @@ From a new PowerShell session at the repository root, run the launcher tests and
 
 ```powershell
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
-./windows/Package.ps1 -Version 0.1.2-local.1 -OutputDirectory D:\Builds
+./windows/Package.ps1 -Version 0.1.3-local.1 -OutputDirectory D:\Builds
 ```
 
 Open MP4.exe in the staged folder. Select your own USA or Europe Rev. 0 disc. See [manifest validation](RecompLauncher.md) for ZIP checks. The Windows build has been tested from a clean source checkout with locally cached dependencies. A first build that downloads every dependency still needs verification.
@@ -87,3 +96,12 @@ Windows archive as a historical baseline. Matching it does not prove that the DL
 are safe. A different compiler or dependency version can change a DLL. Review the
 upstream source, build inputs and license before changing the baseline in a reviewed
 commit. Do not copy new digests automatically from an unverified archive.
+
+### Windows v0.1.3 release build
+
+The nine updated native DLLs use MSVC linker flags `/INCREMENTAL:NO` and
+`/PDBALTPATH:<module>.pdb` to avoid publishing local symbol directories.
+For Abseil, the build uses a temporary include directory ahead of the normal
+headers with a copy of `absl/container/internal/raw_hash_set.h` prefixed by
+`#line 1 "absl/container/internal/raw_hash_set.h"`. This keeps compiler
+diagnostics relative to the source tree. No vendor DLLs are modified.

@@ -12,6 +12,8 @@ LOCAL_ONLY = {404, 406, 429, 439, 450}
 WIDE = SELECTOR - LOCAL_ONLY
 SCENES = dict(zip((i for i in range(401, 464) if i not in (452, 454)), range(9, 70)))
 BOARDS = set(range(89, 95))
+MENUS = {1, 3, 72, 74, 75, 82, 83, 84, 87}
+PHASES = {70: {0, 1, 3, 4, 5, 10, 11}, 77: {0, 1, 2, 3, 4}, 78: {0, 1}, 80: {0, 1, 2}}
 
 
 def rows(path):
@@ -24,9 +26,21 @@ def check(folder, supported):
     for seat, factor in enumerate((4 / 3, 1.2)):
         client = folder / str(seat)
         scenes = []
-        for raw, mode, width in rows(client / "view.csv"):
+        trace = client / "presentation.csv"
+        detail = rows(trace) if trace.exists() else None
+        views = rows(client / "view.csv")
+        if detail is not None and len(detail) != len(views):
+            raise ValueError(f"{client} view and presentation counts differ")
+        for i, (raw, mode, width) in enumerate(views):
             scene = int(raw)
-            expected = factor if scene in supported else 1
+            wide = scene in supported
+            if detail is not None:
+                row = detail[i]
+                if (row[1], row[13], row[12]) != (raw, mode, width):
+                    raise ValueError(f"{client} mismatched view at {i}")
+                if scene in PHASES:
+                    wide = int(row[2]) in PHASES[scene]
+            expected = factor if wide else 1
             if mode != "0" or not math.isclose(float(width), expected, abs_tol=1e-6):
                 raise ValueError(f"{client} scene {scene}: {mode=} {width=} {expected=}")
             scenes.append(scene)
@@ -60,7 +74,7 @@ if __name__ == "__main__":
     parser.add_argument("folders", nargs="+", type=Path)
     args = parser.parse_args()
     wide = SELECTOR if args.local else WIDE
-    supported = BOARDS | {SCENES[g] for g in wide}
+    supported = BOARDS | MENUS | {SCENES[g] for g in wide}
     games, boards = set(), set()
     for folder in args.folders:
         played, visited = check(folder, supported)

@@ -138,7 +138,10 @@ sealed partial class Deck {
             T("Densité des effets décoratifs des personnages. Les indicateurs restent visibles.",
               "Character effect density. Status symbols remain visible."));
     }
-    bool maximizeGame,savedMaximize;
+    bool maximizeGame,savedMaximize,openingZoom,savedOpeningZoom;
+    int ReadDisplayInt(string key,int fallback=0)=>settings[key] is JsonValue v && v.TryGetValue<int>(out int n)?n:fallback;
+    int TargetAspect=>ReadDisplayInt("video.targetAspect") switch{1=>1,2=>2,>=1334 and <=1777=>ReadDisplayInt("video.targetAspect"),_=>0};
+    int MovieMode=>ReadDisplayInt("video.movieMode",openingZoom?1:0) switch{1=>1,2=>2,_=>0};
     string SettingsArea=>page=="settings"?section:page;
     void Settings(string area=null){
         area??=page;
@@ -184,11 +187,41 @@ sealed partial class Deck {
                 settings["video.enableFullscreen"]=false;
             },L("Window size at launch. Fullscreen takes priority.","Fenstergröße beim Start. Vollbild hat Vorrang.","Taille au lancement. Le plein écran est prioritaire.","Tamaño al iniciar. La pantalla completa tiene prioridad.","Dimensione all’avvio. Lo schermo intero ha priorità."));
             Toggle("video.enableFullscreen",T("Plein écran","Fullscreen"));
-            int ratio=((bool?)settings["video.lockAspectRatio"]??true)?Math.Clamp((int?)settings["video.wideMode"]??(settings.ContainsKey("video.lockAspectRatio")?1:0),0,2):3;
-            SelectList(T("Format","Aspect ratio"),new[]{"Auto","4:3",T("Forcer en local","Force locally"),T("Étiré","Stretch")},ratio,next=>{
-                settings["video.lockAspectRatio"]=next!=3;settings["video.wideMode"]=next==3?1:next;
-            },T("Auto limite la caméra au 16:9. En 21:9 forcé, cinq mini-jeux restent en 16:9. Des décors peuvent manquer.",
-                "Auto caps the camera at 16:9. Forced 21:9 keeps five minigames at 16:9. Some scenery may be missing."));
+            int old=ReadDisplayInt("video.wideMode",settings.ContainsKey("video.lockAspectRatio")?1:0);
+            bool stretch=settings["video.lockAspectRatio"] is JsonValue flag && flag.TryGetValue<bool>(out var locked) && !locked;
+            int target=TargetAspect;
+            int ratio=stretch?5:old==1?1:target==0?0:target<=2?target+1:4;
+            SelectList(T("Format","Aspect ratio"),new[]{"Auto","4:3","16:9","16:10",L("Custom","Eigene","Personnalisé","Personalizado","Personalizzato"),T("Étiré","Stretch")},ratio,next=>{
+                settings["video.lockAspectRatio"]=next!=5;
+                settings["video.wideMode"]=next==1?1:old==2?2:0;
+                settings["video.targetAspect"]=next switch{2=>1,3=>2,4=>target>=1334?target:1500,_=>0};
+            },L("Fixed ratios fit inside the window. Auto follows its shape up to 16:9.",
+                "Feste Formate passen ins Fenster. Auto folgt dem Fenster bis 16:9.",
+                "Les formats fixes restent centrés. Auto suit la fenêtre jusqu’au 16:9.",
+                "Los formatos fijos se centran. Auto sigue la ventana hasta 16:9.",
+                "I formati fissi sono centrati. Auto segue la finestra fino a 16:9."));
+            var filmLabel=L("Movies","Filme","Vidéos","Vídeos","Filmati");
+            var safety=L("Unverified scenes","Ungeprüfte Szenen","Scènes non validées","Escenas sin probar","Scene non verificate");
+            if(stretch || ratio==1){
+                string note=L("Choose a wide ratio first.","Zuerst Breitbild wählen.","Choisis un format large.","Elige primero un formato ancho.","Scegli un formato ampio.");
+                Add(filmLabel,"—",note,()=>message=note);
+                Add(safety,"—",note,()=>message=note);
+            }else{
+                SelectList(filmLabel,new[]{L("Original","Original","Original","Original","Originale"),"Zoom",L("Blurred sides","Unscharfe Ränder","Fond flouté","Fondo borroso","Sfondo sfocato")},MovieMode,n=>{
+                    settings["video.movieMode"]=n;openingZoom=n==1;
+                },describe:n=>n switch{
+                    1=>L("Opening movies lose the top and bottom, including possible text.","Intro oben und unten beschnitten. Text kann fehlen.","Le zoom coupe le haut et le bas des intros, y compris les textes éventuels.","Se recortan los bordes superior e inferior de la intro y puede perderse texto.","Lo zoom taglia sopra e sotto nei filmati iniziali, anche il testo."),
+                    2=>L("Keep the full movie with dim, blurred sides.","Ganzes Video mit dunklen, unscharfen Rändern.","Image entière avec des côtés floutés et assombris.","Vídeo completo con bordes oscuros y difuminados.","Video intero con bordi scuri e sfocati."),
+                    _=>L("Full movie with black bars.","Ganzes Video mit schwarzen Balken.","Image entière avec bandes noires.","Vídeo completo con barras negras.","Video intero con bande nere.")});
+                SelectList(safety,new[]{"4:3",T("Forcer en local","Force locally")},old==2?1:0,n=>settings["video.wideMode"]=n==1?2:0,
+                    L("Local forcing may show unfinished scenery. Online restrictions remain active.","Lokal können Kulissen fehlen. Online gelten die Schutzregeln.","Forcer en local peut révéler des décors incomplets. Les restrictions en ligne restent actives.","Forzar puede mostrar fondos incompletos. Se mantienen los límites en línea.","Forzando si possono vedere sfondi incompleti. I limiti online restano attivi."));
+                if(ratio==4){
+                    var values=Enumerable.Range(134,44).Select(x=>x*10).Append(target).Distinct().Order().ToArray();
+                    SelectList(L("Custom ratio","Eigenes Format","Rapport personnalisé","Formato propio","Formato personale"),
+                        values.Select(x=>(x/1000.0).ToString("0.00#")+" : 1").ToArray(),Array.IndexOf(values,target),n=>settings["video.targetAspect"]=values[n],
+                        L("Experimental, up to 16:9.","Experimentell bis 16:9.","Expérimental, limité au 16:9.","Experimental, hasta 16:9.","Sperimentale, fino a 16:9."));
+                }
+            }
             Choice("game.internalResolutionScale",T("Résolution interne","Internal resolution"),Enumerable.Range(0,13).Select(i=>i==0?"Auto":i+"×").ToArray());
             QualityMenu();
             Toggle("video.smoothShadows",T("Ombres lissées","Smooth shadows"),true);

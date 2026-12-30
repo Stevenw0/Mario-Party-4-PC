@@ -1,0 +1,52 @@
+--- a/src/REL/bootDll/main.c
++++ b/src/REL/bootDll/main.c
+@@ -49,6 +49,9 @@
+ Vec lbl_1_bss_10;
+ 
+ static s16 demoWinId;
++#ifdef TARGET_PC
++static int activeDemoCaption;
++#endif
+ 
+ static s16 titleMdlId[3];
+ static s16 bootGrpId;
+@@ -412,6 +415,9 @@
+          HuSprPosSet(group_thp, 0, 288, 240);
+          HuWinMesMaxSizeBetGet(win_size, MAKE_MESSID(54, 0), MAKE_MESSID(54, 4));
+          demoWinId = HuWinCreate(-10000, 448 - win_size[1], win_size[0], win_size[1], 0);
++#ifdef TARGET_PC
++         activeDemoCaption = -1;
++#endif
+          HuWinMesSpeedSet(demoWinId, 0);
+          HuWinBGTPLvlSet(demoWinId, 0);
+          HuWinPriSet(demoWinId, 10);
+@@ -488,6 +494,21 @@
+  {
+      int frame = HuTHPFrameGet();
+      int i;
++#ifdef TARGET_PC
++     // A late presentation may skip a cue boundary or show one frame twice.
++     int next = -1;
++     for (i = 0; demoMessTimeTbl[i * 2] != -1; i++) {
++         if (frame >= demoMessTimeTbl[i * 2] && frame < demoMessTimeTbl[i * 2 + 1]) {
++             next = i;
++             break;
++         }
++     }
++     if (next != activeDemoCaption) {
++         if (activeDemoCaption >= 0) HuWinHomeClear(demoWinId);
++         if (next >= 0) HuWinMesSet(demoWinId, MAKE_MESSID(54, next));
++         activeDemoCaption = next;
++     }
++#else
+      for (i = 0; demoMessTimeTbl[i * 2] != -1; i++) {
+          if (frame == demoMessTimeTbl[i * 2]) {
+              HuWinMesSet(demoWinId, MAKE_MESSID(54, i));
+@@ -496,6 +517,7 @@
+              HuWinHomeClear(demoWinId);
+          }
+      }
++#endif
+  }
+ 
+  #if VERSION_NTSC

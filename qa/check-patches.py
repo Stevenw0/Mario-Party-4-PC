@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory() as tmp:
             raise ValueError(folder)
         subprocess.run(['git', 'apply', '--whitespace=nowarn', *flags, patch], cwd=work/sub, check=True)
         seen.add(patch)
+    subprocess.run(['git', 'apply', '--check', '--ignore-space-change', root/'qa/auto-view.patch', root/'qa/restore-view.patch'],
+                   cwd=work, check=True)
 if not seen or seen != set((root / 'patches').glob('*.patch')):
     raise ValueError('Patch list differs from docs/Compilation.md')
 print(f'PASS {len(seen)} patches across {len(indexes)} repositories')
