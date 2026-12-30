@@ -79,7 +79,7 @@ From a new PowerShell session at the repository root, run the launcher tests and
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
 ./qa/rejoin8.ps1
 python qa/check_progress.py partyboard/build/install
-./windows/Package.ps1 -Version 0.1.3-local.1 -OutputDirectory D:\Builds
+./windows/Package.ps1 -Version 0.1.4-local.1 -OutputDirectory D:\Builds
 ```
 
 Open MP4.exe in the staged folder. Select your own USA or Europe Rev. 0 disc. See [manifest validation](RecompLauncher.md) for ZIP checks. The Windows build has been tested from a clean source checkout with locally cached dependencies. A first build that downloads every dependency still needs verification.
@@ -100,6 +100,10 @@ Windows archive as a historical baseline. Matching it does not prove that the DL
 are safe. A different compiler or dependency version can change a DLL. Review the
 upstream source, build inputs and license before changing the baseline in a reviewed
 commit. Do not copy new digests automatically from an unverified archive.
+
+### Windows v0.1.4 release build
+
+The updated native modules and executable use the same MSVC linker flags described below. The release launcher recognizes v0.1.3 and local progress build turn saves for the matching region.
 
 ### Windows v0.1.3 release build
 

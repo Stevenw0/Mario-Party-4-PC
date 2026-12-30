@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+* Turn on **Settings → General → Unlock everything** to access boards, minigames, gifts, music and CPU difficulties. The option defaults to off. Online, the host decides for the session.
+* Ultimate Chaos now shares one memory card per region across new seeds. Open older cards from **Local play → Local memory cards**. Saving over an existing slot replaces its board.
+* Improved the pause and CPU replacement flow when a guest leaves. The launcher now explains when two game builds differ.
+* Corrected widescreen water projections in Cheep Cheep Sweep and Mario Medley, isolated player shadows in Paths of Peril and adjusted pencil rendering in Trace Race.
+
 ## 0.1.3
 
 * Native 16:9 and 16:10 framing in supported menus, story scenes and transitions.

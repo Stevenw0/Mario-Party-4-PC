@@ -1134,7 +1134,9 @@ sealed partial class Room {
             Assert(!Valid(invalid),"invalid history offset "+offset);
         }
         Assert(!Valid(history[..^1]) && !Valid(history[..444]),"truncated history");
-        foreach(var pair in new[]{(WinPublic013,WinPublic012),(PalPublic013,PalPublic012),(WinPublic013,WinCaptions),(PalPublic013,PalCaptions),
+        foreach(var pair in new[]{(WinPublic014,WinPublic013),(PalPublic014,PalPublic013),
+                (WinPublic014,WinProgress),(PalPublic014,PalProgress),
+                (WinPublic013,WinPublic012),(PalPublic013,PalPublic012),(WinPublic013,WinCaptions),(PalPublic013,PalCaptions),
                 (WinCaptions,WinResumeHistory),(PalCaptions,PalResumeHistory),
                 (WinCaptions,WinPublic012),(PalCaptions,PalPublic012),(WinResumeHistory,WinWideStory),(PalResumeHistory,PalWideStory),
                 (WinResumeHistory,WinPublic012),(PalResumeHistory,PalPublic012),(WinWideStory,WinPublic012),(PalWideStory,PalPublic012),
