@@ -142,8 +142,22 @@ sealed partial class Deck {
             p.region="USA";
             File.WriteAllBytes(Path.Combine(prof,"MemoryCardA.USA-"+LegacyUltimate(123)+".raw"),new byte[]{1,2});
             Check(p.CardList().Single().id==LegacyUltimate(123),"recover original card with exact rules");
+            var card=new byte[32768];
+            var sharedId=UltimateId(546);
+            System.Text.Encoding.ASCII.GetBytes("PBSEED1:"+sharedId).CopyTo(card,16384-160);
+            System.Text.Encoding.ASCII.GetBytes("PBSEED1:Ubogus").CopyTo(card,32768-160);
+            File.WriteAllBytes(Path.Combine(prof,"MemoryCardA.USA-Ultimate.raw"),card);
+            Check(p.SharedBoards().Single()==sharedId && p.CardList().Count()==2,"shared and legacy cards coexist");
+            p.region="EUR";
+            Check(!p.CardList().Any(),"separate regional progress");
             p.region="";
             var app=new System.Diagnostics.ProcessStartInfo("test.exe");
+            Check(!p.unlockAll,"unlocks off by default");
+            p.unlockAll=true;p.Preferences();Check(new Deck(root).unlockAll,"unlock preference persists");
+            Check(Room.ConfigureProgress(app,sharedId,true,true)=="-Ultimate" && app.Environment["PB_UNLOCK_ALL"]=="1","temporary unlock and shared card");
+            Check(Room.ConfigureProgress(app,UltimateId(9),false,true)=="-Ultimate" && app.Environment["PB_UNLOCK_ALL"]=="0","new seed same card");
+            Check(Room.ConfigureProgress(app,sharedId,false,false)=="-"+sharedId && !app.Environment.ContainsKey("PB_SHARED_ULTIMATE"),"legacy card isolated");
+            Check(Room.ConfigureProgress(app,"C",false,true)=="" && Room.ConfigureProgress(app,"H",false,true)=="-Chaos1","unchanged Classic and Chaos cards");
             SetControls(app,root);
             Check(app.Environment.ContainsKey("PB_MAXIMIZE"),"fresh game window maximized");
             p.Go("display");p.choices[1].Select(3);p.Save(false);SetControls(app,root);
@@ -1045,7 +1059,7 @@ sealed partial class Room {
             throw new Exception("Timed out waiting for lobby");
         }
         try{
-            h.Listed=listed;
+            h.Listed=listed;h.UnlockAll=listed;a.UnlockAll=b.UnlockAll=!listed;
             var opened=new System.Threading.Tasks.TaskCompletionSource<bool>();
             if(listed){
                 h.Port=39148;
@@ -1062,6 +1076,14 @@ sealed partial class Room {
                 try{Unlock(result with {Pin=new string('0',64)},a.Passcode);throw new Exception("pin mismatch");}
                 catch(System.Security.Cryptography.CryptographicException){}
                 a.Invite=b.Invite=Unlock(result,a.Passcode);
+                var other=Directory.CreateDirectory(Path.Combine(dir,"different-build")).FullName;
+                File.Copy(Path.Combine(dir,"partyboard.exe"),Path.Combine(other,"partyboard.exe"),true);
+                File.WriteAllBytes(Path.Combine(other,"extra.dll"),new byte[]{1,2,3});
+                var mismatch=new Room{Folder=other,Invite=a.Invite,Passcode=a.Passcode,Nick="Other"};
+                try{await mismatch.Run().WaitAsync(limit);throw new Exception("accepted different build");}
+                catch(InvalidDataException ex) when(ex.Message==mismatch.BuildMismatch()){
+                    Console.WriteLine("PASS QUIC build rejection delivered before close");
+                }
                 Console.WriteLine("PASS listed room, no shared code, password and certificate binding");
             }else a.Invite=b.Invite=await code.Task.WaitAsync(limit);
             var first=a.Run();
@@ -1074,6 +1096,7 @@ sealed partial class Room {
             for(int i=0;i<12;i++)h.ChangeDelay(1);
             h.ConfirmLobby();
             await Until(()=>a.Waiting && b.Waiting);
+            if(a.UnlockAll!=listed || b.UnlockAll!=listed)throw new Exception("host unlock policy");
             if(a.Delay!=10 || b.Delay!=10 || a.ChatOpen || b.ChatOpen)throw new Exception("lobby options");
             a.ConfirmLobby();
             await Until(()=>System.Numerics.BitOperations.PopCount((uint)h.ReadyMask)==2);

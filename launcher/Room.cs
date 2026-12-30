@@ -22,6 +22,7 @@ sealed partial class Room {
     internal Func<string,string> RuleLabel=ModesConfig.Title;
     internal Func<Turn,string> TurnLabel=t=>t.Label;
     public Action<string> Status=Console.WriteLine, Share;
+    public bool UnlockAll;
     public bool CompactTextures,Test=false,Upnp,Drop=false;
     public volatile string NetworkWarning="";
     QuicListener listener;
@@ -73,7 +74,7 @@ sealed partial class Room {
         if(remote!=build) Status("Salon Windows / Linux expérimental · contrôle de synchronisation actif");
     }
     record Hello(string Key,string Build,int Count,string Name,string Rules,string Code,bool Chat=false);
-    record Start(int Seed,int Players,int First,int Game,int Delay,string Ticket,string TurnKey,string Build,string Rules);
+    record Start(int Seed,int Players,int First,int Game,int Delay,string Ticket,string TurnKey,string Build,string Rules,bool UnlockAll);
     static byte[] Packet<T>(T obj){
         byte[] raw=JsonSerializer.SerializeToUtf8Bytes(obj);
         if(raw.Length>=1024) throw new InvalidDataException("Message trop long");
@@ -92,6 +93,8 @@ sealed partial class Room {
             throw new ArgumentException("Adresse IP ou port incorrect");
         return new(ip,port);
     }
+    const byte BuildRejected=25;
+    string BuildMismatch()=>T("Versions du jeu différentes · utilisez le même ZIP sur les deux PC","Game builds differ · use the same ZIP on both PCs");
     async Task Listen() {
         var address=Endpoint(Address,Port);
         if(Relay.Length>0 && IPEndPoint.Parse(Relay).AddressFamily!=address.AddressFamily)
@@ -141,8 +144,14 @@ sealed partial class Room {
                 }
                 if(h.Key!=secret || h.Code!=Passcode || h.Rules!=Contract || !Compatible(build,h.Build,Simulation) || h.Count<1 || h.Count+total+(Computers-2-peers.Count)>4 ||
                    string.IsNullOrWhiteSpace(h.Name) || h.Name.Length>20 || h.Name.Any(char.IsControl)){
-                    await s.WriteAsync(new byte[]{0},timeout.Token);
+                    bool different=h.Key==secret && h.Code==Passcode && h.Rules==Contract && !Compatible(build,h.Build,Simulation);
+                    await s.WriteAsync(new byte[]{different?BuildRejected:(byte)0},timeout.Token);
+                    if(different)Status(BuildMismatch());
+                    else
                     Status(T("Demande refusée · invitation, région, langue, version ou places incompatibles","Request rejected · check invite, region, language, version and seats"));
+                    // Wait for delivery before disposing the rejected QUIC connection.
+                    s.CompleteWrites();
+                    await s.WritesClosed.WaitAsync(timeout.Token);
                     continue;
                 }
                 peers.Add(new(){Link=c,Stream=s,Count=h.Count,First=total,Name=h.Name,Chat=h.Chat,Ticket=Convert.ToHexString(RandomNumberGenerator.GetBytes(24))});
@@ -175,7 +184,7 @@ sealed partial class Room {
 #if TRIAL
         if(Test && int.TryParse(Environment.GetEnvironmentVariable("MP_QA_SEED"),out var qaSeed) && qaSeed>0)seed=qaSeed;
 #endif
-        foreach(var p in peers) await p.Stream.WriteAsync(Packet(new Start(seed,total,p.First,Game,Delay,p.Ticket,ResumeKey,build,Contract)),Token);
+        foreach(var p in peers) await p.Stream.WriteAsync(Packet(new Start(seed,total,p.First,Game,Delay,p.Ticket,ResumeKey,build,Contract,UnlockAll)),Token);
         pending=AcceptResumes();
         await Task.WhenAll(peers.Select(p=>Synchronize(p,deadline.Token)));
         foreach(var p in peers)await p.Stream.WriteAsync(new byte[]{4},deadline.Token);
@@ -203,6 +212,7 @@ sealed partial class Room {
         deadline.CancelAfter(TimeSpan.FromMinutes(10));
         var echo=new byte[1];
         await p.Stream.ReadExactlyAsync(echo,deadline.Token);
+        if(echo[0]==BuildRejected)throw new InvalidDataException(BuildMismatch());
         if(echo[0]!=23 && !(Interactive && echo[0]==24)) throw new InvalidDataException("Accès refusé · vérifiez invitation, code, région, langue et places.");
         await p.Stream.WriteAsync(echo,deadline.Token);
         deadline.CancelAfter(TimeSpan.FromMinutes(9));
@@ -210,6 +220,7 @@ sealed partial class Room {
         var st=await Read<Start>(p.Stream,deadline.Token);
         if(!Modes.Contains(st.Game) || (st.Game!=0 && st.TurnKey!="") || st.Delay<0 || st.Delay>10 || st.Seed<=0 || st.First<0 || st.Players<2 || st.First+Seats>st.Players || st.Players>4) throw new InvalidDataException();
         if(st.Rules!=Contract || !Compatible(build,st.Build,Simulation))throw new InvalidDataException("Moteurs ou règles de partie incompatibles");
+        UnlockAll=st.UnlockAll;
         MixedStatus(st.Build);
         p.Ticket=st.Ticket;
         ResumeKey=st.TurnKey;

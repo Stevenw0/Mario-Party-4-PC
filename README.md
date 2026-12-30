@@ -108,6 +108,12 @@ Open **Local play** or **Online → Host a room**. Select **Rules**, then pick a
 
 **Quick party** lets you choose 5–50 turns and a board pace in any mode. Minigames keep their normal speed. Previous Chaos+ and Custom settings now live under Chaos. Older Randomizer configurations keep their original settings when loaded.
 
+### Progress and unlocks
+
+**Settings → General → Unlock everything** temporarily opens all boards, minigames, CPU difficulties, music and gifts. It defaults to off. Switch it off and relaunch to see your earned unlocks again. The host chooses for the whole online session. Guests keep their own launcher preferences.
+
+New Ultimate Chaos matches share one memory card per region across seeds. Each board save retains its original rules. Choose **Local play → Local memory cards** to reopen a saved seed or an older, separate card. Saving a new board in the same slot replaces that slot. Classic, Chaos and online turn checkpoints keep their existing storage.
+
 ### Try Ultimate Chaos
 
 The default preset rolls a new seed at the start of each match. All 24 interactions are enabled. The seven ordinary space types have equal weight, with a limit of two identical spaces in a row. Minigame teams follow player colors. Open **Local play → Local memory cards** to reopen a previous Ultimate Chaos or Randomizer card using its original rules and seed.

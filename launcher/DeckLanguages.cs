@@ -566,6 +566,7 @@ sealed partial class Deck {
         {"Every {0} turns", ("Alle {0} Runden", "Cada {0} turnos", "Ogni {0} turni")},
         {"{0} played, {1} left.", ("{0} gespielt, {1} übrig.", "{0} jugados, quedan {1}.", "{0} giocati, {1} rimasti.")},
         {"Room open · share the invite privately · 10 minutes", ("Raum offen · Einladung privat teilen · 10 Minuten", "Sala abierta · comparte la invitación en privado · 10 minutos", "Stanza aperta · condividi l’invito in privato · 10 minuti")},
+        {"Game builds differ · use the same ZIP on both PCs", ("Spielversionen unterschiedlich · auf beiden PCs dieselbe ZIP verwenden", "Versiones diferentes · usa el mismo ZIP en ambos equipos", "Versioni diverse · usa lo stesso ZIP sui due PC")},
         {"Request rejected · check invite, region, language, version and seats", ("Abgelehnt · Einladung, Region, Sprache, Version und Plätze prüfen", "Solicitud rechazada · revisa invitación, región, idioma, versión y puestos", "Richiesta rifiutata · verifica invito, regione, lingua, versione e posti")},
         {"connected ·", ("verbunden ·", "en línea ·", "online ·")},
         {"players ·", ("Spieler ·", "jugadores ·", "giocatori ·")},

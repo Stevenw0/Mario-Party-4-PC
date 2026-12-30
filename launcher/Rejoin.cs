@@ -35,11 +35,14 @@ sealed partial class Room {
         finally{Interlocked.Decrement(ref reconnecting);}
     }
     int reconnecting;
-    internal bool NetworkPaused=>Volatile.Read(ref reconnecting)>0;
+    internal bool NetworkPaused=>Volatile.Read(ref reconnecting)>0 || livePeers.Any(p=>p.ChooseCpu!=null);
     async Task ReplaceConnection(Peer p,bool offer,CancellationToken deadline){
         var cancel=deadline.CanBeCanceled?deadline:Token;
         Status(Host?p.Name+T(" · connexion interrompue, partie en pause"," · disconnected, game paused"):
             T("Hôte absent · pause. Si le salon a fermé, quittez et hébergez le dernier tour.","Host absent · paused. If the room closed, exit and host the last turn."));
+        // Release both directions before disposing. A graceful drain can wait
+        // for the absent peer and keep the CPU prompt from appearing.
+        try { p.Stream.Abort(QuicAbortDirection.Both,2); } catch(IOException){} catch(ObjectDisposedException){}
         try { await p.Stream.DisposeAsync(); } catch(IOException){}
         await p.Link.DisposeAsync();
         if(Host){

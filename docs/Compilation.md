@@ -57,11 +57,13 @@ git -C partyboard apply --ignore-space-change ../patches/native-battle-selection
 git -C partyboard apply --ignore-space-change ../patches/native-story-region.patch
 git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/preferences-aurora.patch
 git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/native-frame-aurora.patch
+git -C partyboard/extern/aurora apply --ignore-space-change ../../../patches/shared-ultimate-card.patch
 git -C partyboard apply --ignore-space-change ../patches/native-presentation.patch
 git -C partyboard apply --ignore-space-change ../patches/native-secondary-scenes.patch
 git -C partyboard apply --ignore-space-change ../patches/restore-board-history.patch
 git -C partyboard apply --ignore-space-change ../patches/movie-captions.patch
 git -C partyboard apply --ignore-space-change ../patches/water-panels.patch
+git -C partyboard apply --ignore-space-change ../patches/progress-session.patch
 git -C partyboard apply --ignore-space-change ../patches/public-ui.patch
 ./Build.ps1 -Configure
 ./launcher/compile.ps1 -Production
@@ -75,6 +77,8 @@ From a new PowerShell session at the repository root, run the launcher tests and
 
 ```powershell
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
+./qa/rejoin8.ps1
+python qa/check_progress.py partyboard/build/install
 ./windows/Package.ps1 -Version 0.1.3-local.1 -OutputDirectory D:\Builds
 ```
 

@@ -3,12 +3,35 @@ using System.IO;
 using System.Linq;
 
 sealed partial class Deck {
-    // A native memory card is keyed by the exact rule ID, including its seed.
+    // New Ultimate cards share records. Each saved board carries its own rules
+    // in the last 160 bytes of its final 8 KiB sector. Legacy cards stay separate.
+    string[] SharedBoards(){
+        try{return ReadBoardTags().Distinct().ToArray();}
+        catch(IOException){return Array.Empty<string>();}
+        catch(UnauthorizedAccessException){return Array.Empty<string>();}
+    }
+    System.Collections.Generic.IEnumerable<string> ReadBoardTags(){
+        var path=Path.Combine(profile,"MemoryCardA."+region+"-Ultimate.raw");
+        if(!File.Exists(path))yield break;
+        using var card=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+        if(card.Length>128L*1024*1024)yield break;
+        byte[] tag=new byte[160];
+        for(long end=8192;end<=card.Length;end+=8192){
+            card.Position=end-tag.Length;
+            if(card.Read(tag,0,tag.Length)!=tag.Length || !tag.AsSpan(0,8).SequenceEqual("PBSEED1:"u8))continue;
+            int stop=Array.IndexOf(tag,(byte)0,8);
+            if(stop<9 || stop>140 || tag[8]!='U')continue;
+            string rules=System.Text.Encoding.ASCII.GetString(tag,8,stop-8);
+            if(ModesConfig.Valid(rules))yield return rules;
+        }
+    }
     string CardTitle=>L("Local memory cards","Lokale Speicherkarten","Cartes mémoire locales","Tarjetas locales","Memory card locali");
     string CardHint=>L("Open a previous game card with its original rules and seed.","Vorhandene Karte mit ursprünglichen Regeln und Seed öffnen.","Ouvre une carte existante avec ses règles et sa graine d’origine.","Abre una tarjeta con sus reglas y semilla originales.","Apri una scheda con le regole e il seme originali.");
     System.Collections.Generic.IEnumerable<(string id,DateTime stamp)> CardList(){
         if(region=="" || !Directory.Exists(profile))yield break;
         string prefix="MemoryCardA."+region+"-";
+        foreach(var id in SharedBoards())
+            yield return (id,File.GetLastWriteTime(Path.Combine(profile,prefix+"Ultimate.raw")));
         foreach(var f in new DirectoryInfo(profile).EnumerateFiles(prefix+"*.raw")){
             string id=f.Name[prefix.Length..^4];
             if(id.Length>0 && (id[0] is 'U' or 'R') && ModesConfig.Valid(id))yield return (id,f.LastWriteTime);
@@ -16,7 +39,9 @@ sealed partial class Deck {
     }
     void LocalCards(){
         title=CardTitle;
-        foreach(var (id,stamp) in CardList().OrderByDescending(x=>x.stamp))
+        foreach(var id in SharedBoards())
+            Add("Ultimate Chaos","#"+ModesConfig.MixSeed(id),CardHint,()=>Start(false,false,savedCard:id,sharedCard:true));
+        foreach(var (id,stamp) in CardList().Where(x=>File.Exists(Path.Combine(profile,"MemoryCardA."+region+"-"+x.id+".raw"))).DistinctBy(x=>x.id).OrderByDescending(x=>x.stamp))
             Add(stamp.ToString("yyyy-MM-dd HH:mm"),"#"+ModesConfig.MixSeed(id),CardHint,()=>Start(false,false,savedCard:id));
         if(rows.Count==0)Add(T("Retour","Back"),"",CardHint,Back);
     }

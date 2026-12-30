@@ -1,0 +1,532 @@
+--- /dev/null
++++ b/include/game/pb_unlock.h
+@@ -0,0 +1,12 @@
++#pragma once
++#ifdef TARGET_PC
++#include <stdlib.h>
++// Display only. Never write artificial progress back to GameStat.
++static inline int PBUnlockAll(void)
++{
++    const char *v = getenv("PB_UNLOCK_ALL");
++    return v && v[0] == '1' && !v[1];
++}
++#else
++#define PBUnlockAll() 0
++#endif
+--- a/include/game/saveload.h
++++ b/include/game/saveload.h
+@@ -27,6 +27,23 @@
+ SHARED_SYM extern char *SaveFileNameTbl[];
+ SHARED_SYM extern CARDFileInfo curFileInfo;
+ SHARED_SYM extern SaveBufAll saveBuf;
++// Hide a different seed's Continue action without erasing its saved progress.
++#ifdef TARGET_PC
++#include <stdlib.h>
++#include <string.h>
++static inline int PBPartyContinue(void)
++{
++    const char *rules = getenv("PB_MODE");
++    const char *tag = (const char *)&saveBuf.buf[SAVE_BUF_SIZE-160];
++    // Online matches only resume a synchronized checkpoint, never a local board.
++    if (getenv("PB_ONLINE_PIPE")) return 0;
++    if (getenv("PB_SHARED_ULTIMATE") && rules && rules[0]=='U' &&
++        (memcmp(tag, "PBSEED1:", 8) || strncmp(tag+8, rules, 152))) return 0;
++    return GWGameStat.party_continue;
++}
++#else
++#define PBPartyContinue() GWGameStat.party_continue
++#endif
+ extern u64 SLSerialNo;
+ SHARED_SYM extern s32 saveExecF;
+ extern u8 curBoxNo;
+--- a/src/game/board/pause.c
++++ b/src/game/board/pause.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "game/board/pause.h"
+ #include "game/audio.h"
+ #include "game/board/main.h"
+@@ -912,7 +913,7 @@
+         var_r30 |= 2;
+     }
+     temp_r29 = CheckPort(arg1->unk04);
+-    if (GWGameStat.veryHardUnlock != 0) {
++    if ((PBUnlockAll() || GWGameStat.veryHardUnlock) != 0) {
+         var_r27 = 4;
+     }
+     else {
+@@ -974,7 +975,7 @@
+         arg1->unk09 = 0;
+     }
+     arg1->unk05 += var_r28;
+-    if (GWGameStat.veryHardUnlock == 0 && arg1->unk05 == 4) {
++    if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 0 && arg1->unk05 == 4) {
+         arg1->unk05 += var_r28;
+     }
+     if (arg1->unk05 > var_r27) {
+--- a/src/game/saveload.c
++++ b/src/game/saveload.c
+@@ -14,6 +14,16 @@
+
+ #ifdef TARGET_PC
+ #include <port/byteswap.h>
++#include <stdlib.h>
++// Reserve the end of the unused second card sector, outside the GC checksum.
++#define PB_TAG_SIZE 160
++typedef char PBCheckTagSpace[sizeof(SaveBufData)+2 <= SAVE_BUF_SIZE-PB_TAG_SIZE ? 1 : -1];
++static char *PBBoardTag(void) { return (char *)&saveBuf.buf[SAVE_BUF_SIZE-PB_TAG_SIZE]; }
++static const char *PBSharedRules(void)
++{
++    const char *mode = getenv("PB_MODE");
++    return getenv("PB_SHARED_ULTIMATE") && mode && mode[0]=='U' && strlen(mode)<=132 ? mode : NULL;
++}
+ #endif
+
+ #if VERSION_ENG
+@@ -386,6 +396,7 @@
+     memcpy(&saveBuf.data.stat, &GWGameStat, sizeof(GameStat));
+ #ifdef TARGET_PC
+     byteswap_gamestat(&saveBuf.data.stat);
++    if (PBSharedRules() && !GWGameStat.party_continue) memset(PBBoardTag(),0,PB_TAG_SIZE);
+ #endif
+     SLSaveDataInfoSet(&create_time);
+ }
+@@ -397,6 +408,13 @@
+     memcpy(&saveBuf.data.system, &GWSystem, sizeof(SystemState));
+ #ifdef TARGET_PC
+     byteswap_systemstate(&saveBuf.data.system);
++    const char *rules = PBSharedRules();
++    if (rules) {
++        char *tag = PBBoardTag();
++        memset(tag, 0, PB_TAG_SIZE);
++        memcpy(tag, "PBSEED1:", 8);
++        memcpy(tag+8, rules, strlen(rules));
++    }
+ #endif
+     for (i = 0; i < 4; i++) {
+         memcpy(SAVE_GET_PLAYER(i), &GWPlayer[i], sizeof(PlayerState));
+--- a/src/port/online.cpp
++++ b/src/port/online.cpp
+@@ -18,11 +18,34 @@
+ namespace {
+ HANDLE channel=INVALID_HANDLE_VALUE;
+ uint32_t tick;
++HANDLE ioReady;
++// Keep the Windows message queue responsive while the authoritative frame
++// is paused. No simulated time, controller samples or network retries here.
++bool waitForPipe(OVERLAPPED &op, DWORD &n) {
++    for (;;) {
++        if (GetOverlappedResultEx(channel, &op, &n, 100, FALSE)) return true;
++        if (GetLastError()!=WAIT_TIMEOUT) return false;
++        MSG msg;
++        for (int i=0; i<128 && PeekMessageW(&msg,nullptr,0,0,PM_REMOVE); ++i) {
++            if (msg.message==WM_QUIT || msg.message==WM_CLOSE) {
++                PostMessageW(msg.hwnd,msg.message,msg.wParam,msg.lParam);
++                CancelIoEx(channel,&op);
++                GetOverlappedResult(channel,&op,&n,TRUE);
++                return false;
++            }
++            TranslateMessage(&msg);
++            DispatchMessageW(&msg);
++        }
++    }
++}
+ bool transfer(void *data,DWORD size,bool send) {
+     auto p=static_cast<unsigned char*>(data);
+     while(size) {
+         DWORD n=0;
+-        BOOL ok=send ? WriteFile(channel,p,size,&n,nullptr) : ReadFile(channel,p,size,&n,nullptr);
++        OVERLAPPED op{};
++        op.hEvent=ioReady;
++        BOOL ok=send ? WriteFile(channel,p,size,&n,&op) : ReadFile(channel,p,size,&n,&op);
++        if (!ok && GetLastError()==ERROR_IO_PENDING) ok=waitForPipe(op,n);
+         if (!ok || !n) return false;
+         p+=n;
+         size-=n;
+@@ -39,8 +62,10 @@
+     if (!token) return 0;
+     if (strlen(token)!=32 || strspn(token,"0123456789abcdef")!=32) return -1;
+     auto path=std::string("\\\\.\\pipe\\mp4-")+token;
++    ioReady=CreateEventW(nullptr,TRUE,FALSE,nullptr);
++    if (!ioReady) return -1;
+     channel=CreateFileA(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,
+-                        SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION,nullptr);
++                        FILE_FLAG_OVERLAPPED|SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION,nullptr);
+     int seed=0;
+     if (channel==INVALID_HANDLE_VALUE || !transfer(&seed,4,false) || seed<=0) return -1;
+     unsigned len=0;
+--- a/src/port/settings.cpp
++++ b/src/port/settings.cpp
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "port/settings.h"
+ #include "port/config.hpp"
+
+@@ -196,12 +197,12 @@
+
+ bool partyboard_settings_unlock_all_minigames(void)
+ {
+-    return partyboard::getSettings().game.unlockAllMinigames.getValue();
++    return PBUnlockAll() || ((!getenv("PB_ONLINE_PIPE")) && partyboard::getSettings().game.unlockAllMinigames.getValue());
+ }
+
+ bool partyboard_settings_unlock_bowsers_gnarly_party(void)
+ {
+-    return partyboard::getSettings().game.unlockBowsersGnarlyParty.getValue();
++    return PBUnlockAll() || ((!getenv("PB_ONLINE_PIPE")) && partyboard::getSettings().game.unlockBowsersGnarlyParty.getValue());
+ }
+ }
+
+--- a/src/REL/m404Dll/main.c
++++ b/src/REL/m404Dll/main.c
+@@ -1178,8 +1178,8 @@
+     HU3DMODEL *var_r27;
+     s32 var_r29;
+     s32 var_r28;
+-    u16 var_r26;
+-    u16 var_r25;
++    s32 var_r26;
++    s32 var_r25;
+
+     var_r31 = object->data;
+     var_r27 = &Hu3DData[object->model[2]];
+@@ -1190,7 +1190,7 @@
+         for (var_r28 = 0; var_r28 < var_r31->unk_50->bmp->sizeX; var_r28++) {
+             var_r26 = (var_r28 + (var_f31 * var_r31->unk_4C->bmp->sizeX)) - var_r31->unk_50->bmp->sizeX / 2;
+             var_r25 = (var_r29 + (var_f30 * var_r31->unk_4C->bmp->sizeY)) - var_r31->unk_50->bmp->sizeY / 2;
+-            if (var_r26 < var_r31->unk_4C->bmp->sizeX && var_r25 < var_r31->unk_4C->bmp->sizeY) {
++            if (var_r26 >= 0 && var_r25 >= 0 && var_r26 < var_r31->unk_4C->bmp->sizeX && var_r25 < var_r31->unk_4C->bmp->sizeY) {
+                 fn_1_5E74(var_r31->unk_4C, var_r26, var_r25, fn_1_607C(var_r31->unk_50, var_r28, var_r29));
+             }
+         }
+@@ -1275,6 +1275,14 @@
+     {
+         GXColor sp18 = { 255, 0, 0, 255 };
+         GXColor sp14 = { 255, 255, 255, 192 };
++#ifdef TARGET_PC
++        // Every lane follows a different character draw. Explicitly select
++        // the lane transform and direct texture coordinates for both passes.
++        GXSetCurrentMtx(GX_PNMTX0);
++        GXSetNumIndStages(0);
++        GXSetTevDirect(GX_TEVSTAGE0);
++        GXSetColorUpdate(GX_TRUE);
++#endif
+         GXLoadPosMtxImm(arg1, 0);
+         // The guide and ink share exactly the same geometry. Do not write
+         // the guide depth before the translucent second pass.
+@@ -1305,6 +1313,9 @@
+         GXSetCullMode(GX_CULL_BACK);
+         GXCallDisplayList(var_r31->unk_44, var_r31->unk_48);
+         GXInitTexObj(&sp3C, var_r31->unk_4C->bmp->data, var_r31->unk_4C->bmp->sizeX, var_r31->unk_4C->bmp->sizeY, 1, GX_CLAMP, GX_CLAMP, GX_FALSE);
++#ifdef TARGET_PC
++        GXInitTexObjLOD(&sp3C, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
++#endif
+         GXLoadTexObj(&sp3C, GX_TEXMAP0);
+         GXSetNumTevStages(1);
+         GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+@@ -1415,6 +1426,8 @@
+             var_r31 = lbl_1_data_9F4[4];
+             var_r30 = lbl_1_data_9F4[5];
+             break;
++        default:
++            return 0;
+     }
+     var_r29 = (void *)(((arg1 / var_r31) * 32) + (((arg1 % 8) * arg0->bmp->pixSize) / 8)
+         + (((arg0->bmp->sizeX / var_r31) * ((arg2 / var_r30) << 5)) + ((uintptr_t)arg0->bmp->data) + ((arg0->bmp->pixSize * ((arg2 % var_r30) * 8)) / 8)));
+@@ -1444,6 +1457,7 @@
+ #endif
+             return *((u16 *)var_r29);
+     }
++    return 0;
+ }
+
+ s32 fn_1_6248(void *arg0, s32 arg1)
+--- a/src/REL/m405Dll/main.c
++++ b/src/REL/m405Dll/main.c
+@@ -946,12 +946,24 @@
+     GXLoadTexObj(&spC, GX_TEXMAP3);
+     GXSetNumTexGens(4);
+     C_MTXLightPerspective(sp2C, 30.0f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    {
++        SHARED_SYM extern float PBViewWidth;
++        sp2C[0][0] /= PBViewWidth;
++    }
++#endif
+     MTXInverse(Hu3DCameraMtx, spEC);
+     MTXConcat(spEC, arg1, spEC);
+     MTXConcat(sp2C, Hu3DCameraMtx, spBC);
+     MTXConcat(spBC, spEC, spBC);
+     GXLoadTexMtxImm(spBC, GX_TEXMTX0, GX_MTX3x4);
+     C_MTXLightPerspective(sp2C, 30.0f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    {
++        SHARED_SYM extern float PBViewWidth;
++        sp2C[0][0] /= PBViewWidth;
++    }
++#endif
+     MTXInverse(Hu3DCameraMtx, spEC);
+     MTXConcat(spEC, arg1, spEC);
+     MTXConcat(sp2C, Hu3DCameraMtx, spBC);
+@@ -1039,6 +1051,12 @@
+     fn_1_2714(1, GX_FALSE);
+     GXLoadPosMtxImm(arg1, GX_PNMTX0);
+     C_MTXLightPerspective(sp98, 30.0f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    {
++        SHARED_SYM extern float PBViewWidth;
++        sp98[0][0] /= PBViewWidth;
++    }
++#endif
+     MTXInverse(Hu3DCameraMtx, sp68);
+     MTXConcat(sp68, arg1, sp68);
+     MTXConcat(sp98, Hu3DCameraMtx, sp38);
+--- a/src/REL/m434Dll/map.c
++++ b/src/REL/m434Dll/map.c
+@@ -280,6 +280,12 @@
+     GXInitTexObj(&spC, lbl_1_bss_3F0[1].bmpData, lbl_1_bss_3F0[1].sizeX, lbl_1_bss_3F0[1].sizeY, GX_TF_RGB565, GX_CLAMP, GX_CLAMP, GX_FALSE);
+     GXLoadTexObj(&spC, GX_TEXMAP1);
+     MTXLightPerspective(sp1AC, 30.0f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    {
++        SHARED_SYM extern float PBViewWidth;
++        sp1AC[0][0] /= PBViewWidth;
++    }
++#endif
+     MTXInverse(Hu3DCameraMtx, spBC);
+     MTXConcat(spBC, mtx, spBC);
+     MTXConcat(sp1AC, Hu3DCameraMtx, sp8C);
+@@ -287,6 +293,12 @@
+     GXLoadTexMtxImm(spBC, GX_TEXMTX0, GX_MTX3x4);
+     GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX3x4, GX_TG_POS, GX_TEXMTX0);
+     MTXLightPerspective(sp1AC, 30.0f, 1.2f, 0.5f, 0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    {
++        SHARED_SYM extern float PBViewWidth;
++        sp1AC[0][0] /= PBViewWidth;
++    }
++#endif
+     MTXInverse(Hu3DCameraMtx, sp5C);
+     MTXConcat(sp5C, mtx, sp5C);
+     MTXConcat(sp1AC, Hu3DCameraMtx, sp2C);
+@@ -423,6 +435,12 @@
+     fn_1_32DC(&lbl_1_bss_3F0[3], GX_FALSE);
+     GXLoadPosMtxImm(mtx, GX_PNMTX0);
+     MTXLightPerspective(sp90, 30.0f, 1.2f, 0.5f, -0.5f, 0.5f, 0.5f);
++#ifdef TARGET_PC
++    {
++        SHARED_SYM extern float PBViewWidth;
++        sp90[0][0] /= PBViewWidth;
++    }
++#endif
+     MTXInverse(Hu3DCameraMtx, sp60);
+     MTXConcat(sp60, mtx, sp60);
+     MTXConcat(sp90, Hu3DCameraMtx, sp30);
+--- a/src/REL/m439Dll/main.c
++++ b/src/REL/m439Dll/main.c
+@@ -1726,6 +1726,15 @@
+
+ void fn_1_7578(s16 layer);
+
++#ifdef TARGET_PC
++// The shadow pass for camera zero runs before the first layer hook.
++static void *primaryShadow;
++static void RestorePrimaryShadow(s16 layer)
++{
++    Hu3DShadowData.buf = primaryShadow;
++}
++#endif
++
+ void fn_1_73F4(Process *objman)
+ {
+     s32 i;
+@@ -1742,6 +1751,10 @@
+         lbl_1_bss_F8[i].z = Hu3DShadowData.camPos.z;
+     }
+     Hu3DLayerHookSet(0, fn_1_7578);
++#ifdef TARGET_PC
++    primaryShadow = Hu3DShadowData.buf;
++    Hu3DLayerHookSet(7, RestorePrimaryShadow);
++#endif
+ }
+
+ void fn_1_77E4(s32 shadowNo);
+--- a/src/REL/mentDll/main.c
++++ b/src/REL/mentDll/main.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "game/board/main.h"
+ #include "REL/mentDll.h"
+ #include "ext_math.h"
+@@ -216,7 +217,7 @@
+         lbl_1_bss_A8[4] = 1;
+     }
+ #endif
+-    lbl_1_bss_A8[5] = GWGameStat.veryHardUnlock;
++    lbl_1_bss_A8[5] = (PBUnlockAll() || GWGameStat.veryHardUnlock);
+     lbl_1_bss_A8[6] = GWGameStat.customPackEnable;
+     switch (lbl_1_bss_A8[0]) {
+         case 0:
+@@ -789,7 +790,7 @@
+         return;
+     }
+ #endif
+-    if (GWGameStat.party_continue == 1) {
++    if (PBPartyContinue() == 1) {
+         var_r31 = fn_1_1434(0, 0, 0);
+         while (1) {
+             fn_1_4D8();
+--- a/src/REL/mgmodedll/main.c
++++ b/src/REL/mgmodedll/main.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "REL/mgmodedll.h"
+ #include "game/audio.h"
+ #include "game/wipe.h"
+@@ -1073,7 +1074,7 @@
+         var_r28 = 0;
+         var_r26 = arg0->unk64;
+         if (HuPadStkX[lbl_1_bss_1E10->unk6C] >= 5 || (HuPadBtn[lbl_1_bss_1E10->unk6C] & 2)) {
+-            if (GWGameStat.veryHardUnlock == 1) {
++            if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 1) {
+                 arg0->unk64++;
+                 var_r28 = 1;
+                 if (arg0->unk64 > 3) {
+@@ -1089,7 +1090,7 @@
+             }
+         }
+         else if (HuPadStkX[lbl_1_bss_1E10->unk6C] <= -5 || (HuPadBtn[lbl_1_bss_1E10->unk6C] & 1)) {
+-            if (GWGameStat.veryHardUnlock == 1) {
++            if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 1) {
+                 arg0->unk64--;
+                 var_r28 = -1;
+                 if (arg0->unk64 < 0) {
+--- a/src/REL/modeseldll/filesel.c
++++ b/src/REL/modeseldll/filesel.c
+@@ -2003,13 +2003,13 @@
+     lbl_1_bss_D0[boxno] = GWGameStat.create_time;
+     lbl_1_bss_E8[boxno] = GWSystem.storyChar;
+     lbl_1_bss_C4[boxno] = GWGameStat.story_continue;
+-    lbl_1_bss_B8[boxno] = GWGameStat.party_continue;
++    lbl_1_bss_B8[boxno] = PBPartyContinue();
+     if (GWGameStat.story_continue) {
+         SLLoadBoardStory();
+         lbl_1_bss_A4[boxno] = GWSystem.board;
+         lbl_1_bss_AC[boxno] = 0;
+     }
+-    if (GWGameStat.party_continue) {
++    if (PBPartyContinue()) {
+         SLLoadBoard();
+         lbl_1_bss_9E[boxno] = GWSystem.board;
+         lbl_1_bss_98[boxno] = GWSystem.turn;
+--- a/src/REL/mpexDll/charsel.c
++++ b/src/REL/mpexDll/charsel.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "ext_math.h"
+ #include "game/armem.h"
+ #include "game/audio.h"
+@@ -2445,7 +2446,7 @@
+                 goto block_2;
+             }
+         }
+-        if (GWGameStat.veryHardUnlock == 1) {
++        if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 1) {
+             arg0->unk_54++;
+             var_r28 = 1;
+             if (arg0->unk_54 > 3) {
+@@ -2461,7 +2462,7 @@
+             goto block_1;
+         block_2:
+             if (HuPadStkX[lbl_1_bss_45C->unk_58] <= -5 || HuPadBtn[lbl_1_bss_45C->unk_58] & PAD_BUTTON_LEFT) {
+-                if (GWGameStat.veryHardUnlock == 1) {
++                if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 1) {
+                     arg0->unk_54--;
+                     var_r28 = -1;
+                     if (arg0->unk_54 < 0) {
+--- a/src/REL/option/record.c
++++ b/src/REL/option/record.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "REL/option.h"
+ #include "game/audio.h"
+ #include "game/data.h"
+@@ -258,7 +259,7 @@
+                             if (--work->board < 0) {
+                                 work->board = 6;
+                             }
+-                            if (GWGameStat.open_w06 == 0 && work->board == 5
++                            if ((PBUnlockAll() || GWGameStat.open_w06) == 0 && work->board == 5
+ #ifdef TARGET_PC
+                                 && !partyboard_settings_unlock_bowsers_gnarly_party()
+ #endif
+@@ -275,7 +276,7 @@
+                             if (++work->board >= 7) {
+                                 work->board = 0;
+                             }
+-                            if (GWGameStat.open_w06 == 0 && work->board == 5
++                            if ((PBUnlockAll() || GWGameStat.open_w06) == 0 && work->board == 5
+ #ifdef TARGET_PC
+                                 && !partyboard_settings_unlock_bowsers_gnarly_party()
+ #endif
+--- a/src/REL/option/sound.c
++++ b/src/REL/option/sound.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "REL/option.h"
+ #include "ext_math.h"
+ #include "game/data.h"
+@@ -518,9 +519,9 @@
+     for (i = 0; i < NUM_BOARDS; i++) {
+         musicPageOn[i + 3] = (GWGameStat.board_play_count[i] != 0) ? TRUE : FALSE;
+     }
+-    musicPageOn[11] = (GWGameStat.musicAllF != 0) ? TRUE : FALSE;
+-    musicPageOn[12] = (GWGameStat.musicAllF != 0) ? TRUE : FALSE;
+-    musicPageOn[13] = (GWGameStat.musicAllF != 0) ? TRUE : FALSE;
++    musicPageOn[11] = ((PBUnlockAll() || GWGameStat.musicAllF) != 0) ? TRUE : FALSE;
++    musicPageOn[12] = ((PBUnlockAll() || GWGameStat.musicAllF) != 0) ? TRUE : FALSE;
++    musicPageOn[13] = ((PBUnlockAll() || GWGameStat.musicAllF) != 0) ? TRUE : FALSE;
+     return object;
+ }
+
+--- a/src/REL/present/present.c
++++ b/src/REL/present/present.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "ext_math.h"
+ #include "game/esprite.h"
+
+@@ -373,7 +374,7 @@
+     work->rotSpeed = 0.0f;
+
+     for (i = 0; i < PRESENT_MAX; i++) {
+-        work->presentUnlockedF[i] = GWGameStat.present[i];
++        work->presentUnlockedF[i] = (PBUnlockAll() || GWGameStat.present[i]);
+     }
+
+     for (i = 0; i < PRESENT_MAX - 1; i++) {
+--- a/src/REL/ztardll/select.c
++++ b/src/REL/ztardll/select.c
+@@ -1,3 +1,4 @@
++#include "game/pb_unlock.h"
+ #include "ext_math.h"
+ #include "game/audio.h"
+ #include "game/chrman.h"
+@@ -2515,7 +2516,7 @@
+         var_r28 = 0;
+         var_r26 = arg0->unk_54;
+         if (HuPadStkX[lbl_1_bss_8C[0].unk_58] >= 5 || (HuPadBtn[lbl_1_bss_8C[0].unk_58] & PAD_BUTTON_RIGHT)) {
+-            if (GWGameStat.veryHardUnlock == 1) {
++            if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 1) {
+                 arg0->unk_54++;
+                 var_r28 = 1;
+                 if (arg0->unk_54 > 3) {
+@@ -2531,7 +2532,7 @@
+             }
+         }
+         else if (HuPadStkX[lbl_1_bss_8C[0].unk_58] <= -5 || (HuPadBtn[lbl_1_bss_8C[0].unk_58] & PAD_BUTTON_LEFT)) {
+-            if (GWGameStat.veryHardUnlock == 1) {
++            if ((PBUnlockAll() || GWGameStat.veryHardUnlock) == 1) {
+                 arg0->unk_54--;
+                 var_r28 = -1;
+                 if (arg0->unk_54 < 0) {

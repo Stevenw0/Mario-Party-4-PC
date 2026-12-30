@@ -166,6 +166,12 @@ sealed partial class Deck {
             SelectList(T("Thème","Theme"),new[]{T("Sombre","Dark"),T("Clair","Light")},light?1:0,n=>{light=n==1;Preferences();},Tip("theme"));
             SwitchList(T("Navigation lente","Slow navigation"),slow,v=>{slow=v;Preferences();},
                 T("Ralentit le défilement lorsque vous maintenez une direction.","Slower scrolling while holding a direction."));
+            SwitchList(L("Unlock everything","Alles freischalten","Tout débloquer","Desbloquear todo","Sblocca tutto"),unlockAll,v=>{unlockAll=v;Preferences();},
+                L("Access all boards, minigames, gifts, music and CPU difficulties without changing your unlocks. Online, the host decides.",
+                  "Alle Bretter, Minispiele, Geschenke, Musik und CPU-Stufen ohne Änderung des Fortschritts. Online entscheidet der Host.",
+                  "Accès à tous les plateaux, mini-jeux, cadeaux, musiques et niveaux CPU sans modifier ta progression. En ligne, l’hôte décide.",
+                  "Accede a todos los tableros, minijuegos, regalos, música y niveles de CPU sin alterar tu progreso. En línea decide el anfitrión.",
+                  "Tutti i tabelloni, minigiochi, regali, brani e livelli CPU senza modificare i progressi. Online decide chi ospita."));
             SelectList(T("Région du jeu","Game region"),new[]{"USA",T("Europe","Europe")},European?1:region=="USA"?0:-1,n=>ChangeRegion(n==1?"EUR":"USA"),
                 T("Change de disque. Les cartes mémoire USA et Europe sont séparées.","Switch discs. USA and Europe use separate memory cards."),"—");
             if(European)SelectList(T("Langue du jeu","Game language"),GameDisc.Languages,GameDisc.Language(settings),
@@ -264,7 +270,7 @@ sealed partial class Deck {
         if(SDL_SetClipboardText(shared)==0)throw NativeError();
         message=T("Invitation copiée.","Invitation copied.");
     }
-    void Start(bool host,bool join,Mini selected=null,string savedCard=null){
+    void Start(bool host,bool join,Mini selected=null,string savedCard=null,bool sharedCard=false){
         if(job!=null)return;
         if(disc!=loadedDisc)SelectDisc(disc);
         if(!ValidDisc(disc)){
@@ -294,7 +300,7 @@ sealed partial class Deck {
             }
             shared=status="";showCode=false;
             if(host||join){
-                var r=new Room{T=T,RuleLabel=RulesTitle,TurnLabel=TurnLabel,LocalTitles=LocalTitles(),Tracking=boardRun,TexturePacks=packs,Interactive=true,AllowChat=allowChat,RoomName=roomTitle,Passcode=host?hostPass:guestPass,Folder=folder,Nick=nick,Seats=seats,Computers=computers,Rules=rules,
+                var r=new Room{T=T,RuleLabel=RulesTitle,TurnLabel=TurnLabel,LocalTitles=LocalTitles(),Tracking=boardRun,TexturePacks=packs,Interactive=true,UnlockAll=unlockAll,AllowChat=allowChat,RoomName=roomTitle,Passcode=host?hostPass:guestPass,Folder=folder,Nick=nick,Seats=seats,Computers=computers,Rules=rules,
                     Listed=host && ListingHost,Address=hostAddress,Port=port,Delay=delay,Game=host?ids[game]:0,ResumeKey=host?turn?.Key??"":"",
                     Upnp=host && network==1,CompactTextures=compact,Invite=join?invite:null,
                     Relay=join?(invite.Split('|')[1]=="R"?"accept":""):network==2?relay:"",
@@ -305,6 +311,7 @@ sealed partial class Deck {
             }else{
                 var app=new ProcessStartInfo(Path.Combine(folder,OperatingSystem.IsWindows()?"partyboard.exe":"partyboard")){WorkingDirectory=folder,UseShellExecute=false};
                 SetControls(app,folder);
+                Room.ConfigureProgress(app,rules,unlockAll,savedCard==null || sharedCard);
                 app.Environment["PB_MODE"]=rules;app.Environment["PB_RULES"]=ModesConfig.Mask(rules);
                 app.Environment["PB_COMPACT_TEXTURES"]=compact?"1":"0";
                 app.Environment.Remove("PB_MATCH");app.Environment.Remove("PB_ONLINE_PIPE");
@@ -330,6 +337,8 @@ sealed partial class Deck {
             if(!pauseVisible){
                 ReturnToLauncher();
                 pauseVisible=true;
+                page="session";
+                editing=null;confirm=null;
                 index=first=0;
                 showCode=false;
                 Rebuild();
@@ -347,7 +356,7 @@ sealed partial class Deck {
     }
     void ReturnToLauncher(){
         if(window!=IntPtr.Zero){
-            if(gameWindowHandled)SDL_RestoreWindow(window);
+            SDL_RestoreWindow(window);
             SDL_RaiseWindow(window);
         }
         gameWindowHandled=pauseVisible=false;

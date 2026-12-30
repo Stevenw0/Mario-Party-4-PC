@@ -12,7 +12,7 @@ sealed partial class Deck {
     sealed record Row(string Label,string Value,string Hint,Action Run,Action<int> Adjust=null);
     readonly List<Row> rows=new();
     string page="home",message="",editing,buffer="",nick="Player",ip="127.0.0.1",relay="",invite="",disc="",mode="C";
-    bool showCode,slow;
+    bool showCode,slow,unlockAll;
     string title="",question="",shared="",status="";
     int index,first,keyboard,game,delay=4,seats=1,computers=2,port=51904,network=1,limit;
     bool light,compact,exit,legacy,dirty=true,upper=true;
@@ -38,6 +38,7 @@ sealed partial class Deck {
         LoadMaps();
         LoadFriends(pref);
         titleOverrideFor=(int?)pref["titleOverrideFor"];
+        unlockAll=(bool?)pref["unlockAll"]??false;
         slow=(bool?)pref["slow"]??false;
         uiLanguage=pref["uiLanguage"] is JsonValue lang && lang.TryGetValue<int>(out int id) && Array.IndexOf(languageOrder,id)>=0
             ? id : pref["english"] is JsonValue legacy && legacy.TryGetValue<bool>(out bool english) && !english ? 2 : 0;
@@ -85,6 +86,7 @@ sealed partial class Deck {
     void Preferences(){
         var data=Read(preferences);
         if(titleOverrideFor.HasValue)data["titleOverrideFor"]=titleOverrideFor.Value;
+        data["unlockAll"]=unlockAll;
         data["slow"]=slow;data["english"]=uiLanguage==0;data["uiLanguage"]=uiLanguage;data["light"]=light;data["compact"]=compact;data["nick"]=nick;
         if(region!="" && disc==(string)settings["backend.isoPath"])data["disc"+region]=disc;
         Write(preferences,data);

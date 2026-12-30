@@ -11,6 +11,15 @@ using System.Collections.Generic;
 
 sealed partial class Room {
     readonly Channel<byte[]> outgoing=Channel.CreateBounded<byte[]>(16), ready=Channel.CreateBounded<byte[]>(16);
+    internal static string ConfigureProgress(ProcessStartInfo app,string rules,bool unlock,bool shared){
+        app.Environment["PB_UNLOCK_ALL"]=unlock?"1":"0";
+        app.Environment.Remove("PB_SHARED_ULTIMATE");
+        if(shared && rules[0]=='U'){
+            app.Environment["PB_SHARED_ULTIMATE"]="1";
+            return "-Ultimate";
+        }
+        return rules=="C"?"":rules=="H"?"-Chaos1":"-"+rules;
+    }
     public volatile bool GameStarted;
     public int Frames;
 #if TRIAL
@@ -252,7 +261,7 @@ sealed partial class Room {
         if(CompactTextures) Status(T("Cache de textures réduit à 16 Mio sur ce PC","Texture cache reduced to 16 MiB on this PC"));
         start.Environment["PB_SEATS"]=total.ToString();
         start.Environment["PB_LOCAL_PADS"]=$"{offset}{Seats}";
-        string suffix=Rules=="C"?"":Rules=="H"?"-Chaos1":"-"+Rules;
+        string suffix=ConfigureProgress(start,Rules,UnlockAll,true);
         string card=Path.Combine(Folder,"profile","MemoryCardA."+(palLanguage>=0?"EUR":"USA")+suffix+".raw");
         start.Environment.Remove("PB_NEW_CARD");
         if(Game==0 && !File.Exists(card)) start.Environment["PB_NEW_CARD"]="1";
