@@ -5,7 +5,7 @@
 * Track 75 local achievements in five languages across Boards, Story, Minigames, Chaos and Ultimate Chaos. Check progress in F1 → Achievements or My results → Achievements.
 * Show grey, yellow and green status labels and notifications. Standalone minigames report their awards when the launcher returns.
 * Turn on local statistics by default for new profiles. Existing choices and profile histories are preserved.
-* Include the optional RecompAchievements SDK. Sharing is off by default. Normal play no longer forces Casual mode. Unlock everything and restored turns still mark a session Casual.
+* Include the optional RecompAchievements SDK. Sharing defaults to on when launched through RecompLauncher. Saved preferences take priority. Standalone play stays local. Normal play no longer forces Casual mode. Unlock everything and restored turns still mark a session Casual.
 * The RecompLauncher catalog is under review. Live account synchronization and Ranked eligibility are unverified.
 
 ## 0.2.0-dev.2 (Windows x64 preview)

@@ -46,4 +46,4 @@ See the [developer guide](https://github.com/elripalda/RecompLauncher/blob/main/
 
 ## Achievements in v0.2.0
 
-Enable sharing under My results > Achievements > RecompLauncher. Only the primary profile reports events. [Catalog and SDK checks](Achievements.md) cover local tests. Website approval and account synchronization are separate from the GitHub release.
+RecompLauncher sessions default to sharing unless a preference is already saved. Direct launches stay local. Change this setting under My results > Achievements > RecompLauncher. Only the primary profile reports events. [Catalog and SDK checks](Achievements.md) cover local tests. Website approval and account synchronization are separate from the GitHub release.

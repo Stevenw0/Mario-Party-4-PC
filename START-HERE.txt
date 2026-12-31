@@ -3,7 +3,8 @@ MP4 | Private Rooms | Windows x64 v0.2.0
 ACHIEVEMENTS
 Press F1 and select Achievements, or open My results → Achievements.
 Local statistics are on by default. Existing preferences are preserved.
-RecompLauncher sharing is off by default. Enable it in My results →
+RecompLauncher sessions default to sharing unless you saved a preference.
+Direct launches stay local. Change sharing under My results →
 Achievements. The online catalog is under review. Account sync and Ranked
 eligibility are unverified. Back up your profile before updating.
 

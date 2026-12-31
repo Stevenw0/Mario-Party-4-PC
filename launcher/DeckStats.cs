@@ -4,12 +4,20 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 // Player IDs remain stable when controller ports, teams or display names change.
 sealed partial class Deck {
     sealed class StatProfiles {
         public bool Enabled {get;set;}=true;
-        public bool ShareAchievements {get;set;}
+        // Persist only explicit choices, not the default of the last launch environment.
+        [JsonPropertyName("ShareAchievements"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public bool? SharingPreference {get;set;}
+        [JsonIgnore]
+        public bool ShareAchievements {
+            get=>SharingPreference ?? !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RL_SESSION"));
+            set=>SharingPreference=value;
+        }
         public int? Primary {get;set;}
         public string[] Names {get;set;}=new[]{"J1","J2","J3","J4"};
         public int[] Ports {get;set;}=new[]{0,1,2,3};
@@ -39,6 +47,7 @@ sealed partial class Deck {
             if(saved.Primary is <0 or >3)saved.Primary=null;
             stats=saved;
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException){
+            stats.Enabled=false;
             statWarning=T("Profils illisibles. Suivi désactivé.","Unreadable profiles. Tracking off.");
         }
     }

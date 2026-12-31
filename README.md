@@ -26,7 +26,7 @@ An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/part
 
 Press **F1 → Achievements** during play to check all 75 goals across five categories. Grey means **Not earned**, yellow means **In progress**, and green means **Earned**. Standalone minigame awards appear when you return to the launcher.
 
-Local statistics are on by default for new profiles. Existing preferences are preserved. RecompLauncher sharing is optional and off by default. Enable it under **My results → Achievements → RecompLauncher**. The online catalog is under review and account sync is unverified. Local achievements work independently. [Read the achievement guide](docs/Achievements.md).
+Local statistics are on by default for new profiles. Existing preferences are preserved. When launched through RecompLauncher, sharing defaults to on unless you have a saved preference. Direct launches stay local. Change sharing under **My results → Achievements → RecompLauncher**. The online catalog is under review and account sync is unverified. Local achievements work independently. [Read the achievement guide](docs/Achievements.md).
 
 ## ⭐ Highlights from v0.1.4
 

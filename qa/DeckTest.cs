@@ -342,7 +342,28 @@ sealed partial class Deck {
         {
             string root=Path.Combine(dir,"StatsTest-"+Guid.NewGuid().ToString("N"));
             var st=new Deck(root){humans=2,region="EUR"};
-            Check(st.stats.Enabled && !st.stats.ShareAchievements,"local tracking defaults on with sharing off");
+            var priorSession=Environment.GetEnvironmentVariable("RL_SESSION");
+            try{
+                Environment.SetEnvironmentVariable("RL_SESSION",null);
+                Check(st.stats.Enabled && !st.stats.ShareAchievements,"standalone tracking defaults on with sharing off");
+                var shareRoot=root+"Sharing";
+                var prefs=new Deck(shareRoot);
+                prefs.SaveStats();
+                Check(!Read(prefs.StatsFile).ContainsKey("ShareAchievements"),"saving unrelated settings preserves automatic sharing");
+                Environment.SetEnvironmentVariable("RL_SESSION","isolated-settings-test");
+                prefs=new Deck(shareRoot);
+                Check(prefs.stats.ShareAchievements,"RecompLauncher defaults to sharing after standalone");
+                prefs.SaveStats();
+                Environment.SetEnvironmentVariable("RL_SESSION",null);
+                Check(!new Deck(shareRoot).stats.ShareAchievements,"standalone after RecompLauncher stays local");
+                Environment.SetEnvironmentVariable("RL_SESSION","isolated-settings-test");
+                prefs.stats.ShareAchievements=false;prefs.SaveStats();
+                Check(!new Deck(shareRoot).stats.ShareAchievements,"explicit opt-out overrides session");
+                prefs.stats.ShareAchievements=true;prefs.SaveStats();
+                Check(new Deck(shareRoot).stats.ShareAchievements,"explicit opt-in persists");
+                File.WriteAllText(prefs.StatsFile,"{");
+                Check(!new Deck(shareRoot).stats.Enabled,"unreadable preferences prevent reporting");
+            }finally{Environment.SetEnvironmentVariable("RL_SESSION",priorSession);}
             st.stats.Enabled=false;
             var app=new System.Diagnostics.ProcessStartInfo();
             st.StartStats(app,FindMini(407));st.FinishStats(new[]{10,0,0,0});
