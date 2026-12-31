@@ -2,13 +2,13 @@
 
 # 🎲 Mario Party 4 PC ⭐
 
-![Windows x64](https://img.shields.io/badge/Windows-x64-2454bd) [![Windows v0.1.4](https://img.shields.io/badge/version-0.1.4-ffcf43)](CHANGELOG.md) [![MIT](https://img.shields.io/badge/license-MIT-158067)](LICENSE)
+![Windows x64](https://img.shields.io/badge/Windows-x64-2454bd) [![Windows v0.2.0](https://img.shields.io/badge/version-0.2.0-ffcf43)](CHANGELOG.md) [![MIT](https://img.shields.io/badge/license-MIT-158067)](LICENSE)
 
 **6 boards · 60 minigames · 5 launcher languages · Up to 4 players**
 
 An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/partyboard). Play together on one PC or invite friends to a private room.
 
-[📦 Download v0.1.4 for Windows x64](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.1.4/Mario-Party-4-PC-v0.1.4-Windows-x64.zip) · [Release notes](https://github.com/Stevenw0/Mario-Party-4-PC/releases/tag/v0.1.4) · [🎮 Windows guide](docs/Windows.md) · [🛠️ Build instructions](docs/Compilation.md) · [📜 MIT License](LICENSE)
+[📦 Download v0.2.0 for Windows x64](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.2.0/Mario-Party-4-PC-v0.2.0-Windows-x64.zip) · [Release notes](https://github.com/Stevenw0/Mario-Party-4-PC/releases/tag/v0.2.0) · [🎮 Windows guide](docs/Windows.md) · [🛠️ Build instructions](docs/Compilation.md) · [📜 MIT License](LICENSE)
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -22,7 +22,13 @@ An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/part
 
 ![Windows launcher showing the six home screen tiles, from Local play to Settings](docs/accueil.png)
 
-## ⭐ What's new in v0.1.4
+## 🏆 Windows v0.2.0
+
+Press **F1 → Achievements** during play to check all 75 goals across five categories. Grey means **Not earned**, yellow means **In progress**, and green means **Earned**. Standalone minigame awards appear when you return to the launcher.
+
+Local statistics are on by default for new profiles. Existing preferences are preserved. RecompLauncher sharing is optional and off by default. Enable it under **My results → Achievements → RecompLauncher**. The online catalog is under review and account sync is unverified. Local achievements work independently. [Read the achievement guide](docs/Achievements.md).
+
+## ⭐ Highlights from v0.1.4
 
 - **Unlock everything** is available in all modes under **Settings → General**. It is off by default. In an online room, only the host’s setting applies.
 - **Ultimate Chaos** now shares progress across seeds on one memory card per disc region. You can still [open older saves](#progress-and-unlocks).
@@ -33,13 +39,13 @@ An unofficial PC port built on [PartyBoard](https://github.com/mariopartyrd/part
 
 | Platform | Status |
 | --- | --- |
-| 🟢 **Windows x64** | [Download the ZIP](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.1.4/Mario-Party-4-PC-v0.1.4-Windows-x64.zip) · [SHA-256 checksum](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.1.4/Mario-Party-4-PC-v0.1.4-Windows-x64.zip.sha256) · [build from source](docs/Compilation.md). |
+| 🟢 **Windows x64** | [Download the ZIP](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.2.0/Mario-Party-4-PC-v0.2.0-Windows-x64.zip) · [SHA-256 checksum](https://github.com/Stevenw0/Mario-Party-4-PC/releases/download/v0.2.0/Mario-Party-4-PC-v0.2.0-Windows-x64.zip.sha256) · [build from source](docs/Compilation.md). |
 | 🟠 **Linux x86-64** | **Experimental and out of date.** The Linux port is still in early development. Older builds use a different network protocol. Crossplay with the current Windows build has yet to be verified. [Linux notes](linux/README.md) |
 
 The Windows troubleshooting guide and historical test notes are in French.
 
 > [!TIP]
-> **Updating from a previous version?** Close the game and launcher, then back up `Jeu/profile`. Extract v0.1.4 into a new folder and copy your profile into its `Jeu` folder before starting `MP4.exe`. Use the same build on every PC in an online room.
+> **Updating from a previous version?** Close the game and launcher, then back up `Jeu/profile`. Extract v0.2.0 into a new folder and copy your profile into its `Jeu` folder before starting `MP4.exe`. Use the same build on every PC in an online room.
 
 ## ⭐ Start here
 
@@ -181,6 +187,6 @@ This port builds on [PartyBoard](https://github.com/mariopartyrd/partyboard), [A
 
 This is an independent fan project with no affiliation with Nintendo. Mario Party 4, its characters, trademarks and game content belong to their respective owners. The project’s MIT License does not cover these materials.
 
-The public preview uses the yellow four-pip die icon from the catalogue artwork.
+The Windows release uses the yellow four-pip die icon from the catalogue artwork.
 
 [Third-party notices](THIRD_PARTY_NOTICES.md)

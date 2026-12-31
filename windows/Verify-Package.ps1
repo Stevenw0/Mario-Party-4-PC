@@ -23,6 +23,9 @@ try {
     $allowed=@('MP4.exe','Online.dll','Online.runtimeconfig.json','LICENSE','THIRD_PARTY_NOTICES.md','START-HERE.txt','recomplauncher.json','Jeu/portable.flag')
     $allowed+=Get-Content "$PSScriptRoot/runtime-files.txt" | ForEach-Object {"Jeu/$_"}
     $allowed+=Get-ChildItem "$PSScriptRoot/../licences" -File | ForEach-Object {"licences/$($_.Name)"}
+    if($zip.GetEntry('mp4_achievements.dll')){
+        $allowed+=@('mp4_achievements.dll','licences/RecompAchievements.txt','licences/RecompAchievements-cjson.txt','licences/RecompAchievements-rcheevos.txt')
+    }
     if(Compare-Object $allowed @($zip.Entries.FullName | Where-Object {$_ -cne 'SHA256.txt'}) -CaseSensitive){throw 'Unexpected ZIP inventory'}
     if($zip.Entries.Count -ne $allowed.Count+1 -or $files.Count -ne $allowed.Count){throw 'Incorrect entry count'}
     foreach($name in $allowed){

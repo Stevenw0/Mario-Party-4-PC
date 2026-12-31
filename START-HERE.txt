@@ -1,4 +1,11 @@
-MP4 | Private Rooms | Windows x64 Preview
+MP4 | Private Rooms | Windows x64 v0.2.0
+
+ACHIEVEMENTS
+Press F1 and select Achievements, or open My results → Achievements.
+Local statistics are on by default. Existing preferences are preserved.
+RecompLauncher sharing is off by default. Enable it in My results →
+Achievements. The online catalog is under review. Account sync and Ranked
+eligibility are unverified. Back up your profile before updating.
 
 GET STARTED
 1. Install the .NET 10 Desktop Runtime (x64) and run MP4.exe.
@@ -13,7 +20,7 @@ to cancel. You can also use Left and Right to switch between values.
 The launcher stays visible while you wait in a room. It minimizes when
 the game starts and returns when you exit the game.
 
-This preview stores your settings and saves in Jeu/profile. Keep this
+MP4 stores your settings and saves in Jeu/profile. Keep this
 folder private. Do not share the installation after playing.
 
 GAME RULES

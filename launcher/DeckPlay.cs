@@ -63,9 +63,10 @@ sealed partial class Deck {
         }
         try{
             deck.Start(false,false);
+            while(!deck.job.IsCompleted){deck.PollOverlay();Recomp.Tick();System.Threading.Thread.Sleep(16);}
             int code=deck.job.GetAwaiter().GetResult();
             deck.FinishBoard(null,code);
             return code;
-        }finally{deck.guard?.Dispose();}
+        }finally{deck.EndOverlay();deck.guard?.Dispose();}
     }
 }

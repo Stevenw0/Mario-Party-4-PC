@@ -2,6 +2,12 @@
 
 The [MIT license](LICENSE) covers original project code and documentation. Other components retain their own terms. The [build guide](docs/Compilation.md) identifies the upstream revisions. A player supplies their own game disc image.
 
+## Optional Windows achievements integration
+
+Packages containing mp4_achievements.dll include the Recomp Achievements license,
+the cJSON license and the rcheevos license in licences/RecompAchievements*.txt.
+See [build instructions and SDK revision](docs/Achievements.md).
+
 ## Notices included with this source tree
 
 * [abseil-cpp-src-LICENSE](licences/abseil-cpp-src-LICENSE)

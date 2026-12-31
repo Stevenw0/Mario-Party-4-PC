@@ -1,0 +1,443 @@
+diff --git a/src/port/ui/achievements.cpp b/src/port/ui/achievements.cpp
+--- a/src/port/ui/achievements.cpp
++++ b/src/port/ui/achievements.cpp
+@@ -1,227 +1,156 @@
+ // Credits: TwilitRealm
+-
+ #include "achievements.hpp"
+-
+-#include "port/achievements.h"
++#include "pane.hpp"
++#include "port/settings.h"
+ #include "fmt/format.h"
+-#include "nav_types.hpp"
+-#include "pane.hpp"
++#include <chrono>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <set>
++#include <nlohmann/json.hpp>
+
+ namespace partyboard::ui {
+ namespace {
++struct Goal {
++    std::string id,name,description;
++    int tab,value,target;
++    bool earned() const { return value>=target; }
++};
++struct View {
++    std::string title="Achievements", profile, earned, pending, progressing, toast;
++    std::string disabled="Open MP4.exe and enable Local statistics to track achievements.";
++    std::vector<std::string> tabs;
++    std::vector<Goal> goals;
++    unsigned revision=0;
++};
++View view;
+
+-    struct CategoryInfo {
+-        AchievementCategory cat;
+-        const char *label;
+-    };
++const char* badgeClass(const Goal& g) {
++    return g.earned() ? "unlocked" : (g.value > 0 ? "progressing" : "pending");
++}
++const std::string& badgeLabel(const Goal& g) {
++    return g.earned() ? view.earned : (g.value > 0 ? view.progressing : view.pending);
++}
+
+-    constexpr CategoryInfo kCategories[] = {
+-        { AchievementCategory::Challenge, "Challenge" },
+-        { AchievementCategory::Collection, "Collection" },
+-        { AchievementCategory::Minigame, "Minigame" },
+-        { AchievementCategory::Misc, "Misc" },
+-        { AchievementCategory::Glitched, "Glitched" },
+-    };
++View parseView(const nlohmann::json& j) {
++    View v;
++    j.at("title").get_to(v.title);
++    j.at("disabled").get_to(v.disabled);
++    j.at("profile").get_to(v.profile);
++    j.at("earned").get_to(v.earned);
++    j.at("pending").get_to(v.pending);
++    j.at("progressing").get_to(v.progressing);
++    j.at("toast").get_to(v.toast);
++    j.at("tabs").get_to(v.tabs);
++    const auto& rows=j.at("rows");
++    if (v.tabs.size()!=5 || !rows.is_array() || rows.size()>256) throw std::invalid_argument("catalog");
++    std::set<std::string> ids;
++    for (const auto& r:rows) {
++        Goal g{r.at("id"),r.at("name"),r.at("desc"),r.at("tab"),r.at("value"),r.at("target")};
++        if (!ids.insert(g.id).second || g.tab<0 || g.tab>=5 || g.target<1 || g.value<0 || g.value>g.target)
++            throw std::invalid_argument("goal");
++        v.goals.push_back(std::move(g));
++    }
++    return v;
++}
+
+-    Rml::String build_achievement_info_rml(const Achievement &a)
+-    {
+-        Rml::String s = fmt::format(R"(<div class="achievement-header">)"
+-                                    R"(<span class="achievement-name{}">{}</span>)"
+-                                    R"(<span class="achievement-badge{}">{}</span>)"
+-                                    R"(</div>)"
+-                                    R"(<p class="achievement-desc">{}</p>)",
+-            a.unlocked ? " unlocked" : "", a.name, a.unlocked ? " unlocked" : " locked", a.unlocked ? "Unlocked" : "Locked", a.description);
+-
+-        if (a.isCounter) {
+-            float fraction = a.goal > 0 ? float(a.progress) / float(a.goal) : 1.0f;
+-            s += fmt::format(R"(<progress value="{:.3f}" class="{}"/>)"
+-                             R"(<span class="achievement-progress">{} / {}</span>)",
+-                fraction, a.unlocked ? "progress-done" : "progress-ongoing", a.progress, a.goal);
+-        }
+-
+-        return s;
+-    }
+-
+-    class AchievementRow : public FluentComponent<AchievementRow> {
+-    public:
+-        AchievementRow(Rml::Element *parent, const Achievement &a)
+-            : FluentComponent(createRowRoot(parent))
+-        {
+-            auto &btn = add_child<Button>(Button::Props { "×" });
+-            mClearButton = &btn;
+-            btn.root()->SetClass("achievement-clear", true);
+-
+-            btn.on_nav_command([this, key = std::string(a.key)](Rml::Event &, NavCommand cmd) {
+-                if (cmd == NavCommand::Confirm) {
+-                    if (mConfirming) {
+-//                        mDoAud_seStartMenu(kSoundClick); // TODO PC
+-                        AchievementSystem::get().clearOne(key.c_str());
+-                        resetConfirm();
+-                    }
+-                    else {
+-                        mConfirming = true;
+-                        mClearButton->set_text("Clear?");
+-                    }
+-                    return true;
++void reload() {
++    using namespace std::chrono;
++    static steady_clock::time_point next;
++    if (steady_clock::now()<next) return;
++    next=steady_clock::now()+milliseconds(300);
++    static const std::string token=[]{
++        const char* id=std::getenv("PB_ACH_VIEW");
++        return std::string(id?id:"");
++    }();
++    if (token.size()!=32 || token.find_first_not_of("0123456789abcdef")!=std::string::npos) return;
++#ifdef _WIN32
++    const auto* dir=_wgetenv(L"PB_ACH_DIR");
++#else
++    const auto* dir=std::getenv("PB_ACH_DIR");
++#endif
++    if (!dir || !*dir) return;
++    const auto file=std::filesystem::path(dir)/("view-"+token+".json");
++    static std::filesystem::file_time_type stamp;
++    std::error_code ec;
++    auto modified=std::filesystem::last_write_time(file,ec);
++    if (ec || (view.revision && modified==stamp)) return;
++    try {
++        if (std::filesystem::file_size(file)>512*1024) return;
++        std::ifstream input(file,std::ios::binary);
++        auto updated=parseView(nlohmann::json::parse(input));
++        if (view.revision && updated.profile==view.profile && getSettings().game.enableAchievementToasts) {
++            for (const auto& g:updated.goals) {
++                if (!g.earned()) continue;
++                for (const auto& old:view.goals) if (old.id==g.id && !old.earned()) {
++                    push_toast({"achievement",escape(updated.toast),escape(g.name),seconds(4)});
++                    break;
+                 }
+-                if (cmd == NavCommand::Cancel && mConfirming) {
+-                    resetConfirm();
+-                    return true;
+-                }
+-                return false;
+-            });
+-
+-            Component::listen(btn.root(), Rml::EventId::Blur, [this](Rml::Event &) { resetConfirm(); });
+-
+-            auto *infoDiv = append(mRoot, "div");
+-            infoDiv->SetClass("achievement-info", true);
+-            infoDiv->SetInnerRML(build_achievement_info_rml(a));
+-        }
+-
+-        bool focus() override
+-        {
+-            return mClearButton->focus();
+-        }
+-
+-    private:
+-        static Rml::Element *createRowRoot(Rml::Element *parent)
+-        {
+-            auto *doc = parent->GetOwnerDocument();
+-            auto elem = doc->CreateElement("div");
+-            elem->SetClass("achievement-row", true);
+-            return parent->AppendChild(std::move(elem));
+-        }
+-
+-        void resetConfirm()
+-        {
+-            mConfirming = false;
+-            mClearButton->set_text("×");
+-        }
+-
+-        Button *mClearButton = nullptr;
+-        bool mConfirming = false;
+-    };
+-
+-} // namespace
+-
+-AchievementsWindow::AchievementsWindow()
+-{
+-    const auto all = AchievementSystem::get().getAchievements();
+-
+-    {
+-        auto elem = mDocument->CreateElement("div");
+-        elem->SetClass("achievement-total", true);
+-        mTotalEl = mRoot->AppendChild(std::move(elem));
+-        updateTotal();
+-    }
+-
+-    for (const auto &catInfo : kCategories) {
+-        int catTotal = 0;
+-        for (const auto &a : all) {
+-            if (a.category == catInfo.cat) {
+-                ++catTotal;
+             }
+         }
+-        if (catTotal == 0) {
+-            continue;
+-        }
++        updated.revision=view.revision+1;
++        view=std::move(updated);
++        stamp=modified;
++    } catch(const std::exception&) {
++        // Keep the last complete view if the launcher is replacing its snapshot.
++    }
++}
+
+-        add_tab(catInfo.label, [this, cat = catInfo.cat](Rml::Element *content) {
+-            const auto achievements = AchievementSystem::get().getAchievements();
++class AchievementRow : public FluentComponent<AchievementRow> {
++public:
++    AchievementRow(Rml::Element* parent,const Goal& g):FluentComponent(append(parent,"div")) {
++        mRoot->SetClass("achievement-row",true);
++        auto* info=append(mRoot,"div");
++        info->SetClass("achievement-info",true);
++        auto text=fmt::format(R"(<div class="achievement-header"><span class="achievement-name{}">{}</span><span class="achievement-badge {}">{}</span></div><p class="achievement-desc">{}</p>)",
++            g.earned()?" unlocked":"",escape(g.name),badgeClass(g),escape(badgeLabel(g)),escape(g.description));
++        if (g.target>1) text+=fmt::format(R"(<progress value="{:.4f}" class="{}"/><span class="achievement-progress">{} / {}</span>)",
++            double(g.value)/g.target,g.earned()?"progress-done":"progress-ongoing",g.value,g.target);
++        info->SetInnerRML(text);
++    }
++};
++}
+
+-            int total = 0, unlocked = 0;
+-            for (const auto &a : achievements) {
+-                if (a.category == cat) {
+-                    ++total;
+-                    if (a.unlocked) {
+-                        ++unlocked;
+-                    }
+-                }
+-            }
++void tick_achievement_view() { reload(); }
++std::string achievement_tab_title() { reload(); return view.title; }
+
+-            auto &pane = add_child<Pane>(content, Pane::Type::Controlled);
+-
+-            pane.add_section(fmt::format("{} / {} unlocked", unlocked, total));
+-
+-            for (const auto &a : achievements) {
+-                if (a.category != cat) {
+-                    continue;
+-                }
+-                pane.add_child<AchievementRow>(a);
+-            }
+-
+-            pane.add_section("Actions");
+-
+-            auto &clearAllBtn = pane.add_button("Clear All Achievements");
+-            auto *clearAllPtr = &clearAllBtn;
+-            auto confirmingAll = std::make_shared<bool>(false);
+-
+-            clearAllBtn.on_nav_command([clearAllPtr, confirmingAll](Rml::Event &, NavCommand cmd) {
+-                if (cmd == NavCommand::Confirm) {
+-                    if (*confirmingAll) {
+-//                        mDoAud_seStartMenu(kSoundClick); // TODO PC
+-                        AchievementSystem::get().clearAll();
+-                        *confirmingAll = false;
+-                        clearAllPtr->set_text("Clear All Achievements");
+-                    }
+-                    else {
+-                        *confirmingAll = true;
+-                        clearAllPtr->set_text("Are you sure?");
+-                    }
+-                    return true;
+-                }
+-                if (cmd == NavCommand::Cancel && *confirmingAll) {
+-                    *confirmingAll = false;
+-                    clearAllPtr->set_text("Clear All Achievements");
+-                    return true;
+-                }
+-                return false;
+-            });
+-            clearAllBtn.listen(Rml::EventId::Blur, [clearAllPtr, confirmingAll](Rml::Event &) {
+-                *confirmingAll = false;
+-                clearAllPtr->set_text("Clear All Achievements");
+-            });
+-
++AchievementsWindow::AchievementsWindow() {
++    reload();
++    mRevision=view.revision;
++    mTotalEl=append(mRoot,"div");
++    mTotalEl->SetClass("achievement-total",true);
++    updateTotal();
++    if (view.goals.empty()) {
++        add_tab(view.title,[this](Rml::Element* content){
++            auto& pane=add_child<Pane>(content,Pane::Type::Controlled);
++            pane.add_text(view.disabled);
++            pane.finalize();
++        });
++        return;
++    }
++    for (int tab=0;tab<5;tab++) {
++        add_tab(view.tabs[tab],[this,tab](Rml::Element* content){
++            auto& pane=add_child<Pane>(content,Pane::Type::Controlled);
++            int total=0,done=0;
++            for (const auto& g:view.goals) if (g.tab==tab) {total++;done+=g.earned();}
++            pane.add_section(fmt::format("{}  ·  {} / {} {}",view.profile,done,total,view.earned));
++            for (const auto& g:view.goals) if (g.tab==tab) pane.add_child<AchievementRow>(g);
+             pane.finalize();
+         });
+     }
+ }
+-
+-void AchievementsWindow::update()
+-{
+-    const auto current = AchievementSystem::get().getAchievements();
+-    bool dirty = current.size() != mSnapshot.size();
+-    if (!dirty) {
+-        for (size_t i = 0; i < current.size(); ++i) {
+-            if (current[i].progress != mSnapshot[i].progress || current[i].unlocked != mSnapshot[i].unlocked) {
+-                dirty = true;
+-                break;
+-            }
+-        }
+-    }
+-    if (dirty) {
+-        mSnapshot = current;
++void AchievementsWindow::update() {
++    if (mRevision!=view.revision) {
++        mRevision=view.revision;
+         refresh_active_tab();
+         updateTotal();
+     }
+     Window::update();
+ }
+-
+-void AchievementsWindow::updateTotal()
+-{
+-    if (mTotalEl == nullptr) {
+-        return;
+-    }
+-    const auto all = AchievementSystem::get().getAchievements();
+-    int total = static_cast<int>(all.size());
+-    int unlocked = 0;
+-    for (const auto &a : all) {
+-        if (a.unlocked) {
+-            ++unlocked;
+-        }
+-    }
+-    const int pct = total > 0 ? (unlocked * 100 / total) : 0;
+-    mTotalEl->SetInnerRML(fmt::format("{}%", pct));
++void AchievementsWindow::updateTotal() {
++    int count=0;
++    for (const auto& g:view.goals) count+=g.earned();
++    if (!view.goals.empty()) mTotalEl->SetInnerRML(fmt::format("{} / {}",count,view.goals.size()));
+ }
+-
+ } // namespace partyboard::ui
+diff --git a/src/port/ui/achievements.hpp b/src/port/ui/achievements.hpp
+--- a/src/port/ui/achievements.hpp
++++ b/src/port/ui/achievements.hpp
+@@ -8,6 +8,8 @@
+ #include <vector>
+
+ namespace partyboard::ui {
++void tick_achievement_view();
++std::string achievement_tab_title();
+
+ class AchievementsWindow : public Window {
+ public:
+@@ -16,7 +18,7 @@
+
+ private:
+     void updateTotal();
+-    std::vector<Achievement> mSnapshot;
++    unsigned mRevision=0;
+     Rml::Element *mTotalEl = nullptr;
+ };
+
+diff --git a/src/port/ui/menu_bar.cpp b/src/port/ui/menu_bar.cpp
+--- a/src/port/ui/menu_bar.cpp
++++ b/src/port/ui/menu_bar.cpp
+@@ -51,7 +51,7 @@
+     //     // TODO
+     // });
+
+-    mTabBar->add_tab("Achievements", [this] { push(std::make_unique<AchievementsWindow>()); });
++    mTabBar->add_tab(achievement_tab_title(), [this] { push(std::make_unique<AchievementsWindow>()); });
+     // TODO PC
+     // mTabBar->add_tab("Reset", [this] {
+     //     mTabBar->set_active_tab(-1);
+diff --git a/src/port/ui/overlay.cpp b/src/port/ui/overlay.cpp
+--- a/src/port/ui/overlay.cpp
++++ b/src/port/ui/overlay.cpp
+@@ -1,6 +1,7 @@
+ // Credits: TwilitRealm
+
+ #include "overlay.hpp"
++#include "achievements.hpp"
+ extern "C" void pbAudioTick(bool);
+
+ #include "aurora/lib/logging.hpp"
+@@ -364,6 +365,7 @@
+ void Overlay::update()
+ {
+     pbAudioTick(false);
++    tick_achievement_view();
+     Document::update();
+     if (mDocument == nullptr) {
+         return;
+diff --git a/res/rml/window.rcss b/res/rml/window.rcss
+--- a/res/rml/window.rcss
++++ b/res/rml/window.rcss
+@@ -305,7 +305,9 @@
+     pointer-events: none;
+ }
+
++.achievement-row:focus { background-color: rgba(255,215,70,12%); }
+ .achievement-row {
++    tab-index: auto;
+     display: flex;
+     align-items: flex-start;
+     gap: 10dp;
+@@ -343,9 +345,14 @@
+     opacity: 1;
+ }
+
+-.achievement-badge.locked {
+-    color: #cc4444;
++.achievement-badge.pending {
++    color: #dae1ed;
++    opacity: 1;
++}
++
++.achievement-badge.progressing {
++    color: #ffdf57;
+     opacity: 1;
+ }
+
+ .achievement-desc {

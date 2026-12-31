@@ -1,0 +1,258 @@
+--- a/src/REL/resultDll/main.c
++++ b/src/REL/resultDll/main.c
+@@ -86,6 +86,9 @@
+ static s32 resultSkipF;
+ static s32 resultReorderF;
+
++#ifdef TARGET_PC
++static void PBRecordStanding(void);
++#endif
+ static void ResultMain(void);
+ static void ResultIdle(void);
+
+@@ -177,6 +180,9 @@
+     }
+     ResultStatAdd();
+     ResultCoinAdd();
++#ifdef TARGET_PC
++    PBRecordStanding();
++#endif
+     ResultOrderApply();
+     winId = HuWinCreate(-10000.0f, 400.0f, 320, 40, 0);
+     HuWinMesSpeedSet(winId, 0);
+@@ -897,12 +903,90 @@
+     }
+ }
+
++#ifdef TARGET_PC
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++// Board results only. The minigame verdict remains available until the coin counters reset.
++static void PBRecordRound(const s16 *prizes)
++{
++    const char *token = getenv("PB_BOARD_STATS");
++    if (!token || strlen(token)!=32 || strspn(token,"0123456789abcdef")!=32 ||
++        !GWPartyGet() || GWSystem.board>=6 || GWSystem.turn<1 ||
++        GWSystem.turn>GWSystem.max_turn || resultMgNo<0 || resultMgNo>42) return;
++    int type=mgInfoTbl[resultMgNo].type;
++    if (type>2 && type!=4) return;
++    int humans=0, winners=0, seen=0, pot=0, expert=0, solo=0, coins[4]={0};
++    for (int i=0;i<4;i++) {
++        int won=type==4 ? GWPlayerCoinWinGet(i)==0 : GWPlayerCoinWinGet(i)>=10;
++        if (won) seen++;
++        if (type==4) pot+=GWPlayerCoinBattleGet(i);
++        if (GWPlayerCfg[i].iscom) {
++            if (GWPlayerCfg[i].diff==3) expert++;
++            continue;
++        }
++        int port=GWPlayerCfg[i].pad_idx;
++        if (port<0 || port>=4 || (humans & (1<<port))) return;
++        humans |= 1<<port;
++        coins[port]=prizes[i];
++        if (won) winners |= 1<<port;
++    }
++    if (seen==4 || ((type==0 || type==4) && seen!=1)) winners=0;
++    if (type==1 && seen==1) solo=winners;
++    if (mgInfoTbl[resultMgNo].ovl==DLL_m408dll || mgInfoTbl[resultMgNo].ovl==DLL_m422dll || mgInfoTbl[resultMgNo].ovl==DLL_m430dll) winners=-1;
++    char path[96];
++    snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",token);
++    FILE *file=fopen(path,"ab");
++    if (!file) return;
++    if (type==4) {
++        fprintf(file,"%s battle %d %d %d %d %d %d\n",token,GWSystem.board,GWSystem.max_turn,
++                GWSystem.turn,humans,winners,pot);
++    } else {
++        fprintf(file,"%s round %d %d %d %d %d %d %d %d %d %d %d %d\n",token,GWSystem.board,
++                GWSystem.max_turn,GWSystem.turn,humans,winners,401+resultMgNo,solo,
++                type==0 && expert==3 && winners>0 ? winners:0,coins[0],coins[1],coins[2],coins[3]);
++    }
++    fclose(file);
++}
++
++// Read the actual post-payout score, including coin caps and all four competitors.
++// A shared lead does not count as sole first. BoardPlayerRankCalc ranks ties equally.
++static void PBRecordStanding(void) {
++    const char *token=getenv("PB_BOARD_STATS");
++    if (!token || strlen(token)!=32 || strspn(token,"0123456789abcdef")!=32 ||
++        !GWPartyGet() || GWSystem.board>=6 || GWSystem.team ||
++        GWSystem.turn<1 || GWSystem.turn>GWSystem.max_turn) return;
++    int first=0,last=0;
++    for(int i=0;i<4;i++) {
++        int port=GWPlayerCfg[i].pad_idx;
++        if(GWPlayerCfg[i].iscom || port<0 || port>=4) continue;
++        int ahead=0,behind=0;
++        for(int j=0;j<4;j++) {
++            int diff=(GWPlayer[i].stars-GWPlayer[j].stars)*1024+GWPlayer[i].coins-GWPlayer[j].coins;
++            ahead+=diff>0;
++            behind+=diff<0;
++        }
++        if(ahead==3)first|=1<<port;
++        if(behind==3)last|=1<<port;
++    }
++    char path[96];
++    snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",token);
++    FILE *file=fopen(path,"ab");
++    if(!file)return;
++    fprintf(file,"%s standing %d %d %d %d %d\n",token,GWSystem.board,GWSystem.max_turn,GWSystem.turn,first,last);
++    fclose(file);
++}
++#endif
++
+ void ResultCoinAdd(void)
+ {
+     s16 i;
+     s16 coinNum[5];
+     ResultCoinNumGet(coinNum);
+     coinNum[resultBonusPlayer] += coinNum[4];
++#ifdef TARGET_PC
++    PBRecordRound(coinNum);
++#endif
+     for (i = 0; i < 4; i++) {
+         GWCoinsAdd(i, coinNum[i]);
+         GWPlayerCoinWinSet(i, 0);
+--- a/src/REL/mstory3Dll/result.c
++++ b/src/REL/mstory3Dll/result.c
+@@ -142,7 +142,7 @@
+ static void BoardRecordResult(void) {
+     const char *token = getenv("PB_BOARD_STATS");
+     if (!token || strlen(token)!=32 || strspn(token,"0123456789abcdef")!=32 ||
+-        !GWPartyGet() || GWSystem.board>=6 || GWSystem.turn<GWSystem.max_turn) return;
++        GWSystem.board>=6 || GWSystem.turn<GWSystem.max_turn) return;
+     char path[96];
+     snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",token);
+     FILE *file=fopen(path,"ab");
+@@ -155,7 +155,11 @@
+         fprintf(file," %d %d %d %d %d %d",player->unk14,player->unk08,player->unk10,
+                 team?1+i/2:player->unk18+1,GWPlayer[seat].stars,GWPlayer[seat].coins);
+     }
+-    fprintf(file,"\n");
++    for (int i=0;i<4;i++) {
++        int seat=lbl_1_bss_1A0C.unk38[i].unk00;
++        fprintf(file," %d",GWPlayerHandicapGet(seat));
++    }
++    fprintf(file," %d %d\n",GWSystem.bonus_star!=0,!GWPartyGet());
+     fclose(file);
+ }
+ #endif
+--- a/src/REL/mstory3Dll/result_seq.c
++++ b/src/REL/mstory3Dll/result_seq.c
+@@ -762,6 +762,30 @@
+     temp_r31->unk04 = 0;
+ }
+
++#ifdef TARGET_PC
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++static void PBRecordBonus(int type) {
++    const char *key=getenv("PB_BOARD_STATS");
++    if (!key || strlen(key)!=32 || strspn(key,"0123456789abcdef")!=32 ||
++        GWSystem.board>=6 || lbl_1_bss_1458[0]<1 || lbl_1_bss_1458[0]>=4) return;
++    int mask=0;
++    for (int i=0;i<lbl_1_bss_1458[0];i++) {
++        int seat=lbl_1_bss_1580.unkC4[lbl_1_bss_1448[i]].unk00.unk00;
++        if (seat<0 || seat>3 || GWPlayerCfg[seat].iscom) continue;
++        int port=GWPlayerCfg[seat].pad_idx;
++        if (port>=0 && port<4) mask|=1<<port;
++    }
++    char path[96];
++    snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",key);
++    FILE *file=fopen(path,"ab");
++    if (!file) return;
++    fprintf(file,"%s mgbonus %d %d %d %d\n",key,GWSystem.board,GWSystem.max_turn,mask,type);
++    fclose(file);
++}
++#endif
++
+ void fn_1_9A64(s32 arg0) {
+     s32 var_r28;
+     s32 var_r27;
+@@ -775,6 +799,9 @@
+     HuAudFXPlay(lbl_1_data_0[lbl_1_bss_1580.unk00][2]);
+     fn_1_13C78(lbl_1_bss_1580.unk10, arg0 * 3 + 3, 3);
+     fn_1_12C08(arg0);
++#ifdef TARGET_PC
++    PBRecordBonus(arg0);
++#endif
+     lbl_1_bss_1424 = 0.0f;
+     switch (lbl_1_bss_1458[0]) {
+         case 1:
+--- /dev/null
++++ b/include/game/pb_story_awards.h
+@@ -0,0 +1,31 @@
++#ifndef PB_STORY_AWARDS_H
++#define PB_STORY_AWARDS_H
++#include "game/flag.h"
++#include "game/gamework_data.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++// Called only when the Story duel actually grants the character a present.
++static void PBStoryGift(int board, int character) {
++    const char *key=getenv("PB_BOARD_STATS");
++    if (!key || strlen(key)!=32 || strspn(key,"0123456789abcdef")!=32 ||
++        GWPartyGet() || board<0 || board>5 || character<0 || character>7 ||
++        character!=GWStoryCharGet()) return;
++    int cleared=0;
++    for (int i=0;i<5;i++)
++        if (_CheckFlag(FLAG_ID_MAKE(0,2+i))) cleared|=1<<i;
++    for (int i=0;i<4;i++) {
++        if (GWPlayerCfg[i].iscom || GWPlayerCfg[i].character!=character) continue;
++        int port=GWPlayerCfg[i].pad_idx;
++        if (port<0 || port>3) return;
++        char path[96];
++        snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",key);
++        FILE *file=fopen(path,"ab");
++        if (!file) return;
++        fprintf(file,"%s gift %d %d %d %d\n",key,port,board,cleared,GWSystem.diff_story);
++        fclose(file);
++        return;
++    }
++}
++#endif
+--- a/src/REL/mstoryDll/mg_clear.c
++++ b/src/REL/mstoryDll/mg_clear.c
+@@ -16,6 +16,9 @@
+ #include "game/sprite.h"
+ #include "game/window.h"
+ #include "game/wipe.h"
++#ifdef TARGET_PC
++#include "game/pb_story_awards.h"
++#endif
+
+ typedef struct {
+     /* 0x000 */ s32 unk00;
+@@ -386,6 +389,9 @@
+         GWMGAvailSet(omMgIndexGet(sp8[lbl_1_bss_608.unk00]) + 0x191);
+     }
+     GWGameStat.present[lbl_1_bss_608.unk34[lbl_1_bss_608.unk04].unk10 * 6 + lbl_1_bss_608.unk00] = 1;
++#ifdef TARGET_PC
++    PBStoryGift(lbl_1_bss_608.unk00,lbl_1_bss_608.unk34[lbl_1_bss_608.unk04].unk10);
++#endif
+     OSReport("########## PRESENTFLG CHR:%d, MAP:%d, PRESENT:%d\n", lbl_1_bss_608.unk34[lbl_1_bss_608.unk04].unk10, lbl_1_bss_608.unk00, lbl_1_bss_608.unk34[lbl_1_bss_608.unk04].unk10 * 6 + lbl_1_bss_608.unk00);
+     var_r31 = omOvlHisGet(0);
+     omOvlHisChg(0, DLL_mstorydll, 20, var_r31->stat);
+--- a/src/REL/mstory2Dll/mg_clear.c
++++ b/src/REL/mstory2Dll/mg_clear.c
+@@ -20,6 +20,9 @@
+ #include "game/sprite.h"
+ #include "game/window.h"
+ #include "game/wipe.h"
++#ifdef TARGET_PC
++#include "game/pb_story_awards.h"
++#endif
+
+ #ifndef __MWERKS__
+ #include "game/audio.h"
+@@ -465,6 +468,9 @@
+     HuAudSStreamAllStop();
+     GWMGAvailSet(omMgIndexGet(58) + 401);
+     GWGameStat.present[lbl_1_bss_860.unk30[lbl_1_bss_860.unk00].unk10 * 6 + 5] = 1;
++#ifdef TARGET_PC
++    PBStoryGift(5,lbl_1_bss_860.unk30[lbl_1_bss_860.unk00].unk10);
++#endif
+     OSReport("########## PRESENTFLG CHR:%d, MAP:5, PRESENT:%d\n", lbl_1_bss_860.unk30[lbl_1_bss_860.unk00].unk10,
+         lbl_1_bss_860.unk30[lbl_1_bss_860.unk00].unk10 * 6 + 5);
+     var_r31 = omOvlHisGet(0);

@@ -1,0 +1,196 @@
+--- /dev/null
++++ b/include/game/pb_board_actions.h
+@@ -0,0 +1,29 @@
++#ifndef PB_BOARD_ACTIONS_H
++#define PB_BOARD_ACTIONS_H
++#include "game/flag.h"
++#include "game/gamework_data.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++// The game only writes local input ports. No profile or network state is changed.
++static void PBAction(int player,const char *action,int value) {
++    const char *key=getenv("PB_BOARD_STATS");
++    if (!key || strlen(key)!=32 || strspn(key,"0123456789abcdef")!=32 ||
++        !GWPartyGet() || GWSystem.board>=6 || GWSystem.turn<1 ||
++        GWSystem.turn>GWSystem.max_turn || _CheckFlag(FLAG_ID_MAKE(1,11)) ||
++        player<0 || player>=4) return;
++    int port=GWPlayerCfg[player].pad_idx;
++    int human=!GWPlayerCfg[player].iscom && port>=0 && port<4;
++    int start=GWSystem.turn==1 && player==0 && !strcmp(action,"turn");
++    if (!human && !start) return;
++    char path[96];
++    snprintf(path,sizeof(path),"profile/Stats/board-%s.txt",key);
++    FILE *file=fopen(path,"ab");
++    if (!file) return;
++    if (start) fprintf(file,"%s begin\n",key);
++    if (human) fprintf(file,"%s action %d %d %d %d %s %d\n",key,GWSystem.board,
++                       GWSystem.max_turn,GWSystem.turn,port,action,value);
++    fclose(file);
++}
++#endif
+--- a/src/game/board/player.c
++++ b/src/game/board/player.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "types.h"
+ #include "game/board/player.h"
+
+@@ -828,6 +829,7 @@
+         BoardCameraViewSet(2);
+         omVibrate((s16)arg0, 0xC, 4, 2);
+         BoardItemPrevSet(-1);
++        PBAction(arg0,"turn",0);
+         BoardYourTurnExec(arg0);
+         megaDoubleDiceF = 0;
+         SetPlayerSizeAuto(arg0);
+@@ -936,6 +938,8 @@
+         }
+         GWPlayer[arg0].space_prev = GWPlayer[arg0].space_curr;
+         GWPlayer[arg0].space_curr = sp8;
++        if (BoardPlayerSizeGet(arg0)==1 && (BoardSpaceFlagGet(0,sp8)&0x20000000))
++            PBAction(arg0,"shortcut",0);
+         if (var_r29 != 0) {
+             BoardPlayerMoveAwayStartCurr(GWPlayer[arg0].space_prev, 0);
+             var_r29 = 0;
+@@ -2742,6 +2746,9 @@
+             if (!work->played_snd) {
+                 HuAudFXPlay(798);
+                 HuAudFXPlay(megaSquishSfxTbl[GWPlayer[work->player].character]);
++                if (BoardPlayerSizeGet(work->gain_player)==2 && !GWPlayer[work->gain_player].bowser_suit &&
++                    (!GWSystem.team || GWPlayer[work->gain_player].team!=GWPlayer[work->player].team))
++                    PBAction(work->gain_player,"squish",work->player);
+                 work->played_snd = 1;
+             }
+             BoardPlayerMotionStart(work->player, 10, 0);
+--- a/src/game/board/star.c
++++ b/src/game/board/star.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "game/board/randomizer.h"
+ #include "game/board/window.h"
+ #include "game/board/star.h"
+@@ -340,6 +341,8 @@
+         BoardModelPosGet(temp_r30, &sp24);
+         sp24.y += 130.0f;
+         BoardStarGive(temp_r31, &sp24);
++        if (_CheckFlag(FLAG_ID_MAKE(1,22)) && BoardItemPrevGet()==12 &&
++            GWSystem.last5_effect!=4 && price>0) PBAction(temp_r31,"delivery",0);
+         BoardStatusShowSet(temp_r31, 0);
+         while (!BoardStatusStopCheck(temp_r31)) {
+             HuPrcVSleep();
+--- a/src/game/board/boo.c
++++ b/src/game/board/boo.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "game/board/quick.h"
+ #include "game/board/chaos.h"
+ #include "game/board/boo.h"
+@@ -417,6 +418,7 @@
+     if (var_r31 != -1) {
+         stealType = 2;
+         BoardPlayerItemRemove(stealTarget, var_r31);
++        PBAction(stealTarget,"defend",0);
+         var_r30 = MAKE_MESSID(7, 4);
+     } else {
+         var_r30 = MAKE_MESSID(7, 3);
+--- a/src/game/board/lottery.c
++++ b/src/game/board/lottery.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "types.h"
+ #include "game/board/lottery.h"
+ #include "game/audio.h"
+@@ -1865,6 +1866,7 @@
+         case 0:
+         case 1:
+             ExecCoinPrize();
++            if (currPrize==0) PBAction(temp_r30,"jackpot",0);
+             break;
+         case 2:
+             if (var_r24 < 3) {
+--- a/src/game/board/item.c
++++ b/src/game/board/item.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "game/board/quick.h"
+ #include "game/board/chaos.h"
+ #include "types.h"
+@@ -164,6 +165,7 @@
+ {
+     currItemRestore = arg0;
+     currItem = arg1;
++    if (arg1!=8) PBAction(arg0,"use",arg1);
+     suitMdl = -1;
+     itemProc = HuPrcChildCreate(ItemProcess, 0x2004, 0x1000, 0, boardMainProc);
+     HuPrcDestructorSet2(itemProc, ItemDestroy);
+@@ -2692,7 +2694,9 @@
+                     HuPrcVSleep();
+                 }
+                 HuPrcChildWatch();
+-                BoardPlayerItemAdd(currItemRestore, itemBagItems[var_r30]);
++                if (BoardPlayerItemAdd(currItemRestore, itemBagItems[var_r30])>=0 &&
++                    temp_r27==3 && BoardPlayerItemCount(currItemRestore)==3)
++                    PBAction(currItemRestore,"bag",0);
+                 BoardPlayerMotionShiftSet(currItemRestore, 1, 0.0f, 10.0f, HU3D_MOTATTR_LOOP);
+                 HuPrcSleep(10);
+                 var_r30++;
+@@ -2786,7 +2790,9 @@
+                     HuPrcVSleep();
+                 }
+                 HuPrcChildWatch();
+-                BoardPlayerItemAdd(currItemRestore, itemBagItems[var_r30]);
++                if (BoardPlayerItemAdd(currItemRestore, itemBagItems[var_r30])>=0 &&
++                    temp_r27==3 && BoardPlayerItemCount(currItemRestore)==3)
++                    PBAction(currItemRestore,"bag",0);
+                 BoardPlayerMotionShiftSet(currItemRestore, 1, 0.0f, 10.0f, HU3D_MOTATTR_LOOP);
+                 HuPrcSleep(10);
+                 var_r30++;
+--- a/src/game/board/mushroom.c
++++ b/src/game/board/mushroom.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "game/board/chaos.h"
+ #include "game/process.h"
+ #include "game/gamework_data.h"
+@@ -62,7 +63,8 @@
+     for(int i=0;i<count && BoardPlayerItemCount(player)<3;i++){
+         int reward=i?rewardDraw(i,used):itemResult;
+         if(reward<0)break;
+-        BoardPlayerItemAdd(player,reward);
++        if (BoardPlayerItemAdd(player,reward)>=0 && reward==12)
++            PBAction(player,"lamp",0);
+         if(!(flags&1))used|=1u<<reward;
+     }
+ }
+--- a/src/game/board/shop.c
++++ b/src/game/board/shop.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "game/board/quick.h"
+ #include <stdio.h>
+ #include <string.h>
+@@ -396,6 +397,7 @@
+             while (itemGiveObj) {
+                 HuPrcVSleep();
+             }
++            PBAction(shopPlayer,"purchase",0);
+             if (activeItemTbl[itemCurChoice] != 0xD) {
+                 BoardPlayerItemAdd(shopPlayer, activeItemTbl[itemCurChoice]);
+             }
+--- a/src/game/board/bowser.c
++++ b/src/game/board/bowser.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_actions.h"
+ #include "game/board/main.h"
+ #include "game/board/model.h"
+ #include "game/board/player.h"
+@@ -118,6 +119,7 @@
+         BoardTutorialHookExec(12, 0);
+         GWPlayer[player].color = 2;
+     } else {
++        if (player==GWSystem.player_curr) PBAction(player,"bowser",0);
+         eventPlayer = player;
+         eventSpace = space;
+         playerMot[0] = playerMot[1] = playerMot[2] = playerMot[3] = -1;

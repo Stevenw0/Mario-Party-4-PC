@@ -228,6 +228,7 @@ sealed partial class Deck {
                     while(SDL_PollEvent(e)!=0)Event(e);
                     ReadPad();
                     Poll();
+                    Recomp.Tick();
                 }catch(Exception ex){Error(ex.Message);}
                 if(textMode!=(editing!=null)){
                     textMode=editing!=null;

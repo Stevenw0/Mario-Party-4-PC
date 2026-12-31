@@ -284,6 +284,8 @@ sealed partial class Room {
         start.Environment.Remove("PB_SERIES");
         if(Game==0)Tracking?.Configure(start);
         else if(Tracking!=null)start.Environment["PB_SERIES"]=Tracking.Token;
+        start.Environment["PB_ACH_DIR"]=Path.GetFullPath(Path.Combine(Folder,"profile","Stats"));
+        start.Environment["PB_ACH_VIEW"]=OverlayToken;
         using var proc=Process.Start(start)??throw new InvalidOperationException("Game failed to start.");
         GameStarted=true;
         try{

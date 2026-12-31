@@ -383,7 +383,7 @@ sealed partial class Deck {
             Section(T("Avancé","Advanced"),"tools",T("État du réseau, dernier relevé F4 et restauration.","Network status, last F4 snapshot and restore options."));
             Add(T("Enregistrer","Save changes"),"",help,()=>{Save(false);message=T("Réglages enregistrés.","Settings saved.");});
             break;
-        case "stats":case "statRank":case "statBoards":case "statRecords":case "statDetail":case "statHistory":StatsPage();break;
+        case "stats":case "statRank":case "statBoards":case "statRecords":case "statDetail":case "statHistory":case "statAwards":StatsPage();break;
         case "bindings":BindingsPage();break;
         case "packs":Packs();break;
         case "general":case "audio":case "display":case "input":case "tools":Settings();break;

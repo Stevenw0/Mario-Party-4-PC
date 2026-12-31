@@ -43,3 +43,7 @@ For preview 2, this strict check reports two prebuilt dependencies. The DXIL lib
 Test both disc regions and the menu on a clean extraction. Check backup and restore on disposable saves.
 Never re-zip a folder after playing. Use the generated archive and its companion SHA-256 file.
 See the [developer guide](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md).
+
+## Achievements in v0.2.0
+
+Enable sharing under My results > Achievements > RecompLauncher. Only the primary profile reports events. [Catalog and SDK checks](Achievements.md) cover local tests. Website approval and account synchronization are separate from the GitHub release.

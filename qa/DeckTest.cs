@@ -342,15 +342,18 @@ sealed partial class Deck {
         {
             string root=Path.Combine(dir,"StatsTest-"+Guid.NewGuid().ToString("N"));
             var st=new Deck(root){humans=2,region="EUR"};
+            Check(st.stats.Enabled && !st.stats.ShareAchievements,"local tracking defaults on with sharing off");
+            st.stats.Enabled=false;
             var app=new System.Diagnostics.ProcessStartInfo();
             st.StartStats(app,FindMini(407));st.FinishStats(new[]{10,0,0,0});
-            Check(!Directory.Exists(st.StatsDir) && !app.Environment.ContainsKey("PB_SERIES"),"tracking opt in");
+            Check(!Directory.Exists(st.StatsDir) && !app.Environment.ContainsKey("PB_SERIES"),"disabled tracking skips results");
             st.Go("stats");st.Input("ok");st.Input("down");st.Input("ok");
             st.stats.Names=new[]{"Alice","Basile","J3","J4"};st.SaveStats();
             st.StartStats(app,FindMini(407));
             var previous=st.statRun;
             Check(app.Environment["PB_HUMAN_MASK"]=="3","human mask only");
             st.FinishStats(new[]{10,0,0,0});
+            Check(!string.IsNullOrEmpty(st.miniAwardNotice),"standalone award on return");
             st.statRun=previous;st.FinishStats(new[]{10,0,0,0});
             Check(st.StatRows().Count==2,"no duplicate results");
             st.SwapPort(0,1);
@@ -401,6 +404,277 @@ sealed partial class Deck {
             Check(localRows.All(r=>r.Seconds==120) && prior==run.Started,"local board elapsed time");
             Check(st.Awards(Array.Empty<StatRound>(),Enumerable.Range(0,6).Select(i=>firstBoard[0] with {Board=i}).ToArray()).Length==1,
                 "achievement for six different boards");
+            {
+                var history=new RoundHistory();
+                void Round(int t,int winners,int humans=3)=>history.Observe($"{run.Token} round 1 10 {t} {humans} {winners}");
+                for(int t=1;t<=4;t++)Round(t,3);
+                Round(4,0);Round(5,-1);
+                Check(history.Best(1,10,0)==4 && history.Best(1,10,1)==4,"team wins, duplicate and neutral coin game");
+                Round(6,1);
+                Check(history.Best(1,10,0)==5 && history.Best(1,10,1)==4,"fifth win per human only");
+                history=new RoundHistory();
+                Round(1,1);Round(2,0);Round(3,1);Round(4,2,2);Round(5,1);Round(7,1);
+                Check(history.Best(1,10,0)==1 && history.Best(2,10,0)==0,"draw, CPU replacement, missing round and different board break streak");
+                var a=new Deck(root+"Awards"){region="EUR"};
+                a.stats.Enabled=true;a.SwapPort(0,1);a.SaveStats();
+                Check(a.PrimaryProfile(new[]{1,0})==1,"auto primary follows first local human");
+                a.stats.Primary=2;a.SaveStats();
+                a=new Deck(root+"Awards");
+                Check(a.PrimaryProfile(new[]{1,0})==null && a.PrimaryProfile(new[]{1,2})==2,"manual primary persists and never borrows a different seat");
+                var testRun=a.boardRun=new BoardTracking(a.StatsDir,a.stats.Ports);
+                testRun.Checkpoint("achievements",false);
+                var token=testRun.Token;
+                File.WriteAllLines(testRun.Receipt,Enumerable.Range(1,5).Select(t=>$"{token} round 1 5 {t} 3 1")
+                    .Append(token+" "+testRun.Started+solo.Replace(" 2 1 43"," 2 5 43")+" 0 0 0 0"));
+                a.FinishBoard(null,0);
+                a=new Deck(root+"Awards");
+                var scored=a.BoardRows().Single(r=>r.Player==1);
+                Check(scored is {BestStreak:5,Stars:5,Handicap:0,Place:2} && a.BoardRows().Single(r=>r.Player==0).BestStreak==0,"receipt persists wins with swapped controllers");
+                bool Tycoon(int stars,int? handicap)=>a.Achievements(Array.Empty<StatRound>(),new[]{scored with{Stars=stars,Handicap=handicap}}).Single(x=>x.Id=="mp4_star_tycoon").Earned;
+                Check(!Tycoon(4,0) && Tycoon(5,0) && Tycoon(6,1) && !Tycoon(5,1) && !Tycoon(6,null),"star threshold, handicap and legacy history");
+                for(int lang=0;lang<5;lang++){
+                    a.uiLanguage=lang;
+                    var goals=a.Achievements(Array.Empty<StatRound>(),new[]{scored});
+                    Check(goals.Select(x=>x.Id).Distinct().Count()==AwardCount && goals.Count(x=>x.Earned)==2 && goals.All(x=>x.Goal.Length>0),"achievement catalog "+lang);
+                }
+                Achievement[] Progress(int n)=>a.Milestones(Enumerable.Range(1,n).Select(i=>"test_"+i)
+                    .Concat(new[]{"test_1","mp4_halfway","mp4_superstars"}));
+                Check(!Progress(36)[0].Earned && Progress(37)[0].Earned,"halfway excludes duplicates and milestones");
+                Check(!Progress(72)[1].Earned && Progress(73)[1] is {Earned:true,Label:"Superstars"},"Superstars requires all 73");
+                var normal=scored with{Place=1,Turns=20,Rules="C"};
+                var chaos=normal with{Rules="H"};
+                var ultimate=normal with{Rules=UltimateId(42)};
+                var hell=normal with{Rules=RuleTemplates(42,ultimate.Rules)[3]};
+                bool Goal(string id,params BoardScore[] games)=>a.Achievements(Array.Empty<StatRound>(),games).Single(g=>g.Id=="mp4_"+id).Earned;
+                var actionLog=new RoundHistory();
+                void ActionAt(int turn,string kind,int value=0,int port=0)=>actionLog.Observe($"{token} action 1 5 {turn} {port} {kind} {value}");
+                BoardScore ActionResult(int port=0)=>actionLog.Complete(ultimate with{Board=1,Turns=5},port);
+                ActionAt(1,"turn");ActionAt(1,"squish",1);ActionAt(1,"squish",1);ActionAt(2,"squish",2);
+                ActionAt(1,"bowser");ActionAt(1,"bowser");ActionAt(2,"bowser");ActionAt(4,"bowser",0,1);
+                ActionAt(1,"use",12);ActionAt(1,"use",12);ActionAt(2,"use",3);ActionAt(3,"use",7);ActionAt(4,"use",10);
+                ActionAt(4,"use",99);ActionAt(4,"use",8);
+                Check(!Goal("steamroller",ActionResult()) && !Goal("express_delivery",ActionResult()) &&
+                    !Goal("well_equipped",ActionResult()),"same victim, different moves, lamp without purchase and repeated items");
+                Check(!Goal("minefield",ActionResult()) && !Goal("triple_trouble",ActionResult()) &&
+                    !Goal("no_shopping_required",ActionResult()),"duplicate Bowser and incomplete tracking excluded");
+                ActionAt(1,"squish",2);ActionAt(4,"bowser");
+                Check(Goal("steamroller",ActionResult()) && Goal("minefield",ActionResult()) &&
+                    !Goal("triple_trouble",ActionResult()),"distinct victims and nonconsecutive Bowser turns");
+                foreach(string kind in new[]{"defend","lamp","bag","delivery","shortcut","jackpot","bowser"})ActionAt(3,kind);
+                for(int at=2;at<=5;at++)ActionAt(at,"turn");
+                foreach(string id in new[]{"express_delivery","secret_passage","steamroller","nice_try_boo","full_hands","jackpot",
+                    "well_equipped","mushroom_jackpot","triple_trouble","no_shopping_required","minefield"})
+                    Check(Goal(id,ActionResult()) && !Goal(id,ActionResult(1)),"action isolation "+id);
+                var outcome=ActionResult();
+                Check(!Goal("mushroom_jackpot",outcome with{Rules=ultimate.Rules[..19]+"2"+ultimate.Rules[20..]}) &&
+                    !Goal("triple_trouble",outcome with{Rules="H"}) && !Goal("minefield",outcome with{Place=2}),
+                    "custom reward pool, wrong mode and loss do not qualify");
+                ActionAt(5,"purchase");
+                Check(!Goal("no_shopping_required",ActionResult()),"last turn purchase counts");
+                var actionDeck=new Deck(root+"Actions"){region="EUR"};
+                actionDeck.stats.Enabled=true;actionDeck.SaveStats();
+                var actionJob=actionDeck.boardRun=new BoardTracking(actionDeck.StatsDir,actionDeck.stats.Ports);
+                Directory.CreateDirectory(actionDeck.StatsDir);
+                File.WriteAllLines(actionJob.Receipt,new[]{actionJob.Token+" action 1 5 1 0 defend 0",actionJob.Token+" begin",
+                    actionJob.Token+" action 1 5 2 0 bag 0",actionJob.Token+" "+actionJob.Started+solo});
+                actionDeck.FinishBoard(null,0);
+                var persisted=new Deck(root+"Actions").BoardRows().Single(b=>b.Player==0);
+                Check(Goal("full_hands",persisted) && !Goal("nice_try_boo",persisted),"action receipt survives restart and ignores abandoned game");
+                BoardScore Events(int board,string rules,params string[] steps){
+                    var log=new RoundHistory();
+                    foreach(var step in steps)log.Observe($"{token} action {board} 5 "+step);
+                    return log.Complete(normal with{Board=board,Rules=rules,Turns=5,Team=false},0);
+                }
+                var coaster=Events(0,"C","1 0 coaster 0","3 1 cups 0");
+                var tea=Events(0,"C","3 0 cups 0");
+                Check(!Goal("thrill_seeker",coaster,tea) && Goal("thrill_seeker",Events(0,"C","1 0 cups 0","3 0 coaster 0")),
+                    "Toad rides require one player and one party");
+                Check(Goal("no_more_bets",Events(1,"C","1 0 wheel 0")) && !Goal("no_more_bets",Events(1,"C","1 0 wheel 1")),
+                    "Goomba bonus excludes invalid payment marker");
+                Check(Goal("by_air_and_water",Events(2,"H","1 0 raft 0","5 0 condor 0")) &&
+                    !Goal("by_air_and_water",Events(2,"H","1 0 raft 0","5 1 condor 0")),"jungle travel by one player");
+                Check(Goal("the_big_scare",Events(3,"H","2 0 king 0")) && !Goal("the_big_scare",Events(3,"H","2 0 stole 1")),"ordinary Boo is not Big Boo");
+                Check(!Goal("dolphin_rider",Events(4,"C","1 0 dock 24","2 0 dock 24")) &&
+                    Goal("dolphin_rider",Events(4,"C","1 0 dock 24","2 0 dock 15")),"two distinct dolphin docks");
+                var fireWin=Events(5,"C","1 0 burn 0");
+                Check(Goal("trial_by_fire",fireWin) && !Goal("trial_by_fire",fireWin with{Place=2},normal),"fire and win on same board");
+                var revenge=Events(3,"H","1 0 robbed 2","2 0 stole 2","2 0 wrong 0");
+                Check(Goal("karma",revenge) && !Goal("karma",Events(3,"H","1 0 stole 2","2 0 robbed 2","3 0 stole 1")),
+                    "revenge must follow a theft by the same opponent");
+                Check(Goal("wrong_target",revenge) && !Goal("wrong_target",revenge with{Rules="C"},revenge with{Rules=ultimate.Rules}),
+                    "wrong target requires Chaos");
+                var fortuneOne=Events(1,"H","1 0 fortune 1");
+                Check(!Goal("fortunes_favorite",fortuneOne,fortuneOne) && Goal("fortunes_favorite",Events(1,"H","1 0 fortune 1","2 0 fortune 1")),
+                    "Fortune gains accumulate only on one board");
+                var roughWin=Events(2,"H","1 0 initial 0","1 0 stars 1","2 0 firstloss 0","2 0 stars -1");
+                Check(Goal("rough_start",roughWin) && !Goal("rough_start",roughWin with{Place=2},
+                    Events(2,"H","1 0 initial 0","1 0 stars 1","2 0 stars -1","3 0 stars 1","4 0 firstloss 0")),
+                    "first star lost to random Boo then won");
+                var broke=Events(0,ultimate.Rules,"1 0 loss 99","2 0 purchase 0","3 1 loss 10");
+                Check(!Goal("bankruptcy_simulator",broke,broke) && Goal("bankruptcy_simulator",Events(0,ultimate.Rules,"1 0 loss 99","5 0 loss 1")),
+                    "forced loss threshold and profile isolation");
+                var hardTurns=Enumerable.Range(1,5).SelectMany(t=>new[]{$"{t} 0 turn 0",$"{t} 0 expert 0"}).Prepend("1 0 initial 0").ToArray();
+                var flawless=Events(0,"C",hardTurns.Append("3 0 stars 1").ToArray());
+                Check(Goal("unbreakable",flawless) && !Goal("unbreakable",flawless with{Place=2},Events(0,"C",hardTurns),
+                    Events(0,"C",hardTurns.SkipLast(1).Append("3 0 stars 1").ToArray()),
+                    Events(0,"C",hardTurns.Concat(new[]{"3 0 stars 1","4 0 stars -1","5 0 stars 1"}).ToArray())),
+                    "Unbreakable rejects bonus only, missing Expert turn and regained stars");
+                var catalogIds=a.Achievements(Array.Empty<StatRound>(),Array.Empty<BoardScore>()).Select(x=>x.Id).ToArray();
+                Check(catalogIds.Length==75 && a.Milestones(catalogIds).All(m=>m.Earned) &&
+                    !a.Milestones(catalogIds.Where(x=>x!="mp4_karma")).Last().Earned,"Superstars requires all 73 real catalog IDs");
+                var hud=new Deck(root+"Overlay"){region="EUR",uiLanguage=2};
+                hud.stats.Enabled=true;hud.SwapPort(0,1);hud.SaveStats();
+                hud.BeginOverlay();
+                var snapshot=hud.overlayPath;
+                var panel=Read(snapshot);
+                Check(panel["rows"].AsArray().Count==75 && panel["tabs"].AsArray().Count==5 &&
+                    panel["title"].ToString()=="Succès" && panel["profile"].ToString()==hud.StatName(1),"F1 catalog, language and swapped controller");
+                Check(panel["pending"].ToString()=="Non obtenu" && panel["progressing"].ToString()=="En cours" &&
+                    panel["earned"].ToString()=="Obtenu","F1 localized achievement states");
+                var receipt=hud.boardRun=new BoardTracking(hud.StatsDir,hud.stats.Ports);
+                File.WriteAllLines(receipt.Receipt,Enumerable.Range(1,5).Select(t=>$"{receipt.Token} round 1 5 {t} 3 1")
+                    .Append(receipt.Token+" "+receipt.Started+solo+" 0 0 0 0"));
+                hud.PollOverlay();
+                Check(Read(snapshot)["rows"].AsArray().Single(r=>r["id"].ToString()=="mp4_perfect_party")["value"].GetValue<int>()==5 &&
+                    hud.BoardRows().Count==0,"F1 previews the receipt without persisting it");
+                hud.EndOverlay();
+                Check(!File.Exists(snapshot),"F1 session cleanup");
+                hud.FinishBoard(null,0);
+                hud.stats.Enabled=false;hud.BeginOverlay();
+                Check(Read(hud.overlayPath)["rows"].AsArray().Count==0,"F1 disabled statistics hide history");
+                hud.EndOverlay();
+                var giftsDeck=new Deck(root+"Gifts"){region="EUR"};
+                giftsDeck.stats.Enabled=true;giftsDeck.SwapPort(0,1);giftsDeck.SaveStats();
+                void Grant(string receipt){
+                    var job=giftsDeck.boardRun=new BoardTracking(giftsDeck.StatsDir,giftsDeck.stats.Ports);
+                    Directory.CreateDirectory(giftsDeck.StatsDir);
+                    File.WriteAllText(job.Receipt,job.Token+" gift "+receipt);
+                    giftsDeck.FinishBoard(null,0);
+                    giftsDeck=new Deck(root+"Gifts");
+                    Check(giftsDeck.BoardRows().Count==0,"a gift does not fabricate a board result");
+                }
+                Grant("0 1 3 2");
+                Check(giftsDeck.storyAwards[1]==StoryAward.Present && giftsDeck.storyAwards[0]==StoryAward.None,"Story gift follows swapped profile");
+                Grant("0 2 28 2");
+                Check(giftsDeck.storyAwards[1]==StoryAward.Present,"unrelated campaign flags never combine");
+                Grant("0 3 31 2");
+                Check(giftsDeck.storyAwards[1]==(StoryAward.Present|StoryAward.Castle),"five clears do not count as a final win");
+                Grant("0 5 31 4");
+                Check(giftsDeck.storyAwards[1]==(StoryAward.Present|StoryAward.Castle|StoryAward.Finale),"random difficulty is not Hard");
+                Grant("0 5 31 2");
+                Grant("0 5 31 2");
+                Check(giftsDeck.Achievements(Array.Empty<StatRound>(),Array.Empty<BoardScore>(),giftsDeck.storyAwards[1]).Count(g=>g.Earned)==4,"repeated hard finale persists four distinct goals");
+                Grant("1 5 31 1");
+                Check(!giftsDeck.storyAwards[0].HasFlag(StoryAward.Hard) && giftsDeck.storyAwards[0].HasFlag(StoryAward.Finale),"normal finale isolated from Hard");
+                Grant("2 5 32 2");
+                Check(giftsDeck.storyAwards[2]==StoryAward.None,"invalid story flags ignored");
+                var storyIds=new[]{"park_champion","place_your_bets","heart_of_the_jungle","fearless","beach_champion"};
+                for(int board=0;board<5;board++){
+                    var storyWin=normal with{Board=board,Story=true};
+                    Check(Goal(storyIds[board],storyWin) && !Goal(storyIds[board],storyWin with{Place=2},storyWin with{Story=false},storyWin with{Board=5}) &&
+                        !Goal("board_win",storyWin),"Story victory only on the correct board "+board);
+                }
+                var ceremony=new RoundHistory();
+                ceremony.Observe($"{token} mgbonus 1 5 3 0");
+                ceremony.Observe($"{token} mgbonus 1 5 1 1");
+                ceremony.Observe($"{token} mgbonus 1 5 1 1");
+                ceremony.Observe($"{token} mgbonus 2 5 1 2");
+                long storyStamp=testRun.Started;
+                BoardScore[] Ceremony(int flag)=>ParseBoard(token+" "+testRun.Started+solo+" 0 0 0 0 0 "+flag,testRun,0,"EUR","C",false,0,4,0,ref storyStamp,ceremony).ToArray();
+                Check(!Goal("triple_bonus",Ceremony(1)),"duplicate bonus and other board excluded");
+                ceremony.Observe($"{token} mgbonus 1 5 3 2");
+                var shared=Ceremony(1);
+                Check(Goal("triple_bonus",shared.Single(b=>b.Player==1)) && !Goal("triple_bonus",shared.Single(b=>b.Player==0)) &&
+                    !Goal("triple_bonus",Ceremony(0)),"shared Story bonuses follow ports, not rank or Party results");
+
+                Check(Goal("party_master",normal,chaos,ultimate) && !Goal("party_master",normal,chaos,ultimate with{Board=2}),"same board for Party Master");
+                Check(Goal("chaos_king",chaos) && !Goal("chaos_king",chaos with{Turns=19}) && !Goal("chaos_king",chaos with{Rules="PFFFFFE"}),"Chaos full mask and exact duration");
+                Check(Goal("escape_from_hell",hell) && !Goal("escape_from_hell",ultimate),"Bowser Hell exact template");
+                Check(Goal("unpredictable",Enumerable.Range(1,5).Select(i=>normal with{Rules=UltimateId(i)}).ToArray()) &&
+                    !Goal("unpredictable",Enumerable.Repeat(ultimate,5).ToArray()),"five distinct seeds");
+                var lost=ultimate with{Place=2,Date=ultimate.Date.AddSeconds(-1)};
+                Check(Goal("run_it_back",lost,ultimate) && !Goal("run_it_back",lost,ultimate with{Rules=UltimateId(43)}),"rematch requires same seed");
+                history=new RoundHistory();
+                for(int t=1;t<=10;t++)history.Observe($"{token} round 1 10 {t} 3 {(t<=5 || t==10?1:0)} {new[]{407,418,425}[t%3]}");
+                var rich=history.Complete(normal with{Board=1,Turns=10},0);
+                Check(rich.Majority && rich.LastWin && Goal("all_rounder",rich) && Goal("last_word",rich),"board format wins, majority and last win");
+                Check(!history.Complete(normal with{Board=1,Turns=10},1).Majority && !Goal("last_word",rich with{Place=2}),"no awards to another seat or runner up");
+                history=new RoundHistory();
+                history.Observe($"{token} round 1 5 1 15 1 418 1 0 10 0 0 0");
+                history.Observe($"{token} round 1 5 2 15 7 418 0 0 10 10 10 0");
+                history.Observe($"{token} round 1 5 3 1 1 407 0 1 10 0 0 0");
+                history.Observe($"{token} round 1 5 4 15 -1 408 0 0 15 9 2 1");
+                history.Observe($"{token} round 1 5 5 15 1 407 0 0 10 0 0 0");
+                history.Observe($"{token} mgbonus 1 5 5");
+                history.Observe($"{token} battle 1 5 1 15 1 79");
+                history.Observe($"{token} battle 1 5 1 15 3 200");
+                history.Observe($"{token} battle 1 5 1 15 0 200");
+                history.Observe($"{token} battle 1 5 6 15 1 200");
+                var firstSeat=history.Complete(normal with{Board=1,Turns=5},0);
+                var otherSeat=history.Complete(normal with{Board=1,Turns=5},1);
+                Check(firstSeat.BattlesWon==1 && !Goal("high_stakes",firstSeat) && !Goal("battle_veteran",firstSeat),"battle below threshold, ties and malformed turn");
+                history.Observe($"{token} battle 1 5 1 15 1 80");
+                var twice=history.Complete(normal with{Board=1,Turns=5},0);
+                Check(twice.BattlesWon==2 && Goal("high_stakes",twice) && Goal("battle_veteran",firstSeat,twice,twice),"multiple battles in one turn, pot 80 and cumulative fifth victory");
+                Check(Goal("both_sides",firstSeat) && !Goal("both_sides",otherSeat) && firstSeat.SoloWins==1 &&
+                    Goal("one_against_all",Enumerable.Repeat(firstSeat,5).ToArray()),"solo and trio tracked separately by port");
+                Check(Goal("outsmarted",firstSeat) && !Goal("outsmarted",otherSeat),"expert CPU win only for the human winner");
+                Check(firstSeat.MiniCoins==55 && otherSeat.MiniCoins==19 && Goal("hundred_coins",firstSeat,twice) &&
+                    !Goal("hundred_coins",firstSeat,otherSeat),"board minigame prizes include coin rounds and exclude battles");
+                Check(firstSeat.MiniBonus && !otherSeat.MiniBonus && history.Complete(normal with{Board=1,Turns=5},2).MiniBonus &&
+                    !Goal("crowd_favorite",firstSeat,firstSeat,firstSeat) &&
+                    Goal("crowd_favorite",firstSeat,firstSeat with{Board=2},firstSeat with{Board=3}),"shared minigame bonus across distinct boards");
+                var zero=ultimate with{Rules=ultimate.Rules[..84]+"00"+ultimate.Rules[86..]};
+                Check(Goal("from_nothing",zero) && !Goal("from_nothing",ultimate) &&
+                    !Goal("from_nothing",zero with{Handicap=1}) && !Goal("from_nothing",zero with{Stars=4}),"zero starting coins and stars, final threshold");
+                Check(Goal("no_safety_net",ultimate with{BonusEnabled=false}) && !Goal("no_safety_net",ultimate) &&
+                    !Goal("no_safety_net",ultimate with{BonusEnabled=true}) &&
+                    !Goal("no_safety_net",ultimate with{BonusEnabled=false,Turns=19}),"bonus setting and minimum duration require evidence");
+                history=new RoundHistory();
+                for(int t=1;t<=9;t++)history.Observe($"{token} standing 1 10 {t} 1 2");
+                var ten=chaos with{Board=1,Turns=10};
+                Check(!Goal("wire_to_wire",history.Complete(ten,0)),"missing standings cannot prove a lead");
+                history.Observe($"{token} standing 1 10 10 1 2");
+                Check(Goal("wire_to_wire",history.Complete(ten,0)) && !Goal("wire_to_wire",history.Complete(ten with{Place=2},0)),"leader must win after bonus stars");
+                Check(Goal("against_all_odds",history.Complete(ten,1)) && !Goal("against_all_odds",history.Complete(ten with{Rules="C"},1)) &&
+                    !Goal("against_all_odds",history.Complete(ten,0)),"last at start of final five only in Chaos");
+                // Evaluate the full catalog together, without sending events to a user account.
+                var allBoards=new System.Collections.Generic.List<BoardScore>{
+                    normal,chaos,hell,lost,ultimate,zero with{BonusEnabled=false},rich,revenge,roughWin,flawless,
+                    fireWin,outcome,Events(0,"C","1 0 cups 0","3 0 coaster 0"),Events(1,"C","1 0 wheel 0"),
+                    Events(2,"H","1 0 raft 0","5 0 condor 0"),Events(3,"H","2 0 king 0"),
+                    Events(4,"C","1 0 dock 24","2 0 dock 15"),Events(1,"H","1 0 fortune 2"),
+                    Events(0,ultimate.Rules,"1 0 loss 100"),chaos with{LastBeforeFive=true},normal with{LedEveryTurn=true}
+                };
+                for(int k=0;k<6;k++){
+                    allBoards.Add(normal with{Board=k,Story=true,TripleBonus=k==0});
+                    allBoards.Add(chaos with{Board=k,MiniBonus=true,SoloWins=1,TrioWin=true,
+                        BattlesWon=1,LargestPot=80,ExpertWin=true,BestStreak=5});
+                    allBoards.Add(ultimate with{Board=k,Rules=UltimateId(k+1)});
+                }
+                var allRounds=Enumerable.Range(0,129).Select(k=>new StatRound("trial"+k,DateTimeOffset.UtcNow,
+                    "EUR",k%3,401+k%43,0,0,30,10,"win",k<3,k==0?10:k==1?4:1,3)).ToArray();
+                var full=a.Achievements(allRounds,allBoards.ToArray(),(StoryAward)15);
+                Check(full.Length==75 && full.All(x=>x.Earned),"complete synthetic profile, missing "+string.Join(",",full.Where(x=>!x.Earned).Select(x=>x.Id)));
+                var almost=a.Achievements(allRounds,allBoards.Where(b=>b!=fireWin).ToArray(),(StoryAward)15);
+                Check(almost.Count(x=>x.Earned)==73 && !almost.Single(x=>x.Id=="mp4_superstars").Earned,
+                    "72 base goals and Halfway cannot grant Superstars");
+                var practice=new Deck(root+"Direct"){humans=1,difficulty=3};
+                practice.stats.Enabled=true;practice.SaveStats();
+                void DirectWin(int id,int[] scores){
+                    practice.StartStats(new System.Diagnostics.ProcessStartInfo(),FindMini(id));
+                    practice.FinishStats(scores);
+                }
+                DirectWin(407,new[]{10,10,0,0});
+                DirectWin(408,new[]{25,10,5,0});
+                practice.difficulty=2;DirectWin(407,new[]{10,0,0,0});
+                Check(practice.StatRows().All(r=>!r.ExpertWin),"no expert win for ties, coin games or lower difficulty");
+                practice.difficulty=3;DirectWin(407,new[]{10,0,0,0});
+                for(int trial=0;trial<5;trial++)DirectWin(418,new[]{10,0,0,0});
+                var directGoals=practice.Achievements(new Deck(root+"Direct").StatRows().ToArray(),Array.Empty<BoardScore>());
+                Check(directGoals.Count(g=>g.Earned && (g.Id=="mp4_outsmarted" || g.Id=="mp4_one_against_all"))==2,"direct mode persists solo wins and expert opponent setting");
+                a.uiLanguage=2;a.statPlayer=1;a.Go("statAwards");a.index=a.rows.Count-2;a.Scroll();a.Draw(c);c.Flush();c.Capture("achievements.png");
+            }
             var lobby=new Room{Game=0,Seats=1,Rules="C",Frames=3600};
             st=new Deck(root){region="EUR"};
             run=StartBoard();

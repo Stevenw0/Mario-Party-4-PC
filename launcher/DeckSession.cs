@@ -291,6 +291,11 @@ sealed partial class Deck {
         Directory.CreateDirectory(profile);
         guard=new FileStream(Path.Combine(profile,"online.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         try{
+            if(stats.Enabled && stats.ShareAchievements){
+                Recomp.Start();
+                // Check the host's effective settings before reporting online results.
+                if(!host && !join)Recomp.CheckSession(unlockAll,turn!=null,savedCard!=null);
+            }
             boardRun=stats.Enabled && selected==null?new BoardTracking(StatsDir,stats.Ports):null;
             var packs=PackList(rules);
             Save(true);
@@ -299,8 +304,9 @@ sealed partial class Deck {
                 if(rules!=mode)UsePreset(rules);
             }
             shared=status="";showCode=false;
+            BeginOverlay();
             if(host||join){
-                var r=new Room{T=T,RuleLabel=RulesTitle,TurnLabel=TurnLabel,LocalTitles=LocalTitles(),Tracking=boardRun,TexturePacks=packs,Interactive=true,UnlockAll=unlockAll,AllowChat=allowChat,RoomName=roomTitle,Passcode=host?hostPass:guestPass,Folder=folder,Nick=nick,Seats=seats,Computers=computers,Rules=rules,
+                var r=new Room{T=T,RuleLabel=RulesTitle,TurnLabel=TurnLabel,LocalTitles=LocalTitles(),Tracking=boardRun,OverlayToken=overlayToken,TexturePacks=packs,Interactive=true,UnlockAll=unlockAll,AllowChat=allowChat,RoomName=roomTitle,Passcode=host?hostPass:guestPass,Folder=folder,Nick=nick,Seats=seats,Computers=computers,Rules=rules,
                     Listed=host && ListingHost,Address=hostAddress,Port=port,Delay=delay,Game=host?ids[game]:0,ResumeKey=host?turn?.Key??"":"",
                     Upnp=host && network==1,CompactTextures=compact,Invite=join?invite:null,
                     Relay=join?(invite.Split('|')[1]=="R"?"accept":""):network==2?relay:"",
@@ -320,13 +326,15 @@ sealed partial class Deck {
                 LocalPacks(app,packs);
                 app.Environment.Remove("PB_BOARD_STATS");
                 boardRun?.Configure(app);
+                app.Environment["PB_ACH_DIR"]=Path.GetFullPath(StatsDir);
+                app.Environment["PB_ACH_VIEW"]=overlayToken;
                 var handle=Process.Start(app);
                 activeMini=selected;
                 job=selected==null?Wait(handle):MonitorMini(handle,selected);
             }
             chatSeen=0;
             Go("session");
-        }catch{guard.Dispose();guard=null;room=null;throw;}
+        }catch{EndOverlay();guard.Dispose();guard=null;room=null;throw;}
     }
     static async Task<int> Wait(Process p){using(p){await p.WaitForExitAsync();return p.ExitCode;}}
     bool gameWindowHandled,pauseVisible;
@@ -378,7 +386,7 @@ sealed partial class Deck {
                 Rebuild();
             }
         }
-        if(!job.IsCompleted){OnGameWindow();return;}
+        if(!job.IsCompleted){OnGameWindow();PollOverlay();return;}
         string result;
         int code=-1;
         try{code=job.GetAwaiter().GetResult();result=code==0?T("Session terminée.","Session finished."):T("Code ","Code ")+code;}
@@ -387,7 +395,9 @@ sealed partial class Deck {
             result=ex.Message;
             if(room?.LastSaved>0)result=T("Partie interrompue. Reprendre au tour ","Session ended. Resume turn ")+room.LastSaved+" · "+result;
         }
+        miniAwardNotice=null;
         FinishBoard(room,code);
+        EndOverlay();
         if(page=="chat"){editing=null;confirm=null;Back();}
         guard.Dispose();guard=null;job=null;room=null;shared=status="";confirm=null;drop=null;
         Back();
@@ -395,7 +405,7 @@ sealed partial class Deck {
         Reload();
         if(activeMini!=null)result=FinishMini(code);
         saves=null;
-        Rebuild();message=result;ReturnToLauncher();
+        Rebuild();message=miniAwardNotice==null?result:miniAwardNotice+" · "+result;ReturnToLauncher();
     }
     void Stop(){
         if(room!=null)Ask(T("Fermer la session réseau ?","Close this network session?"),()=>room.Stop.Cancel());

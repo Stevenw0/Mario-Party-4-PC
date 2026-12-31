@@ -119,7 +119,8 @@ sealed partial class Deck {
         var seed=(ModesConfig.MixSeed(rules)+Random.Shared.Next(1,65536))%65536;
         return rules[..10]+seed.ToString("X4")+rules[14..];
     }
-    string[] Templates(){
+    string[] Templates()=>RuleTemplates(mixSeed,mode);
+    static string[] RuleTemplates(int mixSeed,string mode){
         string u=UltimateId(mixSeed);
         u=u[..16]+mode[16..19]+u[19..];
         string Layout(string id,int interval,int cap,params int[] weights)=>id[..50]+"2"+interval.ToString("X2")+Weights(weights)+cap+id[68..];

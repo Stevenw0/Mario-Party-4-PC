@@ -64,6 +64,10 @@ git -C partyboard apply --ignore-space-change ../patches/restore-board-history.p
 git -C partyboard apply --ignore-space-change ../patches/movie-captions.patch
 git -C partyboard apply --ignore-space-change ../patches/water-panels.patch
 git -C partyboard apply --ignore-space-change ../patches/progress-session.patch
+git -C partyboard apply --ignore-space-change ../patches/achievement-rounds.patch
+git -C partyboard apply --ignore-space-change ../patches/achievement-actions.patch
+git -C partyboard apply --ignore-space-change ../patches/achievement-board-events.patch
+git -C partyboard apply --ignore-space-change ../patches/achievement-overlay.patch
 git -C partyboard apply --ignore-space-change ../patches/public-ui.patch
 ./Build.ps1 -Configure
 ./launcher/compile.ps1 -Production
@@ -79,7 +83,7 @@ From a new PowerShell session at the repository root, run the launcher tests and
 ./qa/deck.ps1 -GameFolder (Resolve-Path partyboard/build/install).Path
 ./qa/rejoin8.ps1
 python qa/check_progress.py partyboard/build/install
-./windows/Package.ps1 -Version 0.1.4-local.1 -OutputDirectory D:\Builds
+./windows/Package.ps1 -Version 0.2.0-local.1 -OutputDirectory D:\Builds
 ```
 
 Open MP4.exe in the staged folder. Select your own USA or Europe Rev. 0 disc. See [manifest validation](RecompLauncher.md) for ZIP checks. The Windows build has been tested from a clean source checkout with locally cached dependencies. A first build that downloads every dependency still needs verification.
@@ -100,6 +104,10 @@ Windows archive as a historical baseline. Matching it does not prove that the DL
 are safe. A different compiler or dependency version can change a DLL. Review the
 upstream source, build inputs and license before changing the baseline in a reviewed
 commit. Do not copy new digests automatically from an unverified archive.
+
+### Windows v0.2.0 release build
+
+For the public package, build and test the [pinned achievement SDK](Achievements.md#Windows-development-build) first. Add `-AchievementsSdk tests/achievements/sdk-out` to the packaging command above to include the bridge and its notices. The package script uses the production launcher. Trial builds force Casual mode.
 
 ### Windows v0.1.4 release build
 

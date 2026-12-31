@@ -1,0 +1,448 @@
+--- /dev/null
++++ b/include/game/pb_board_events.h
+@@ -0,0 +1,44 @@
++#ifndef PB_BOARD_EVENTS_H
++#define PB_BOARD_EVENTS_H
++#include "game/pb_board_actions.h"
++
++// Record only forced payments. Do not count shop, star, lottery or event fees.
++static inline void PBForcedLoss(int player,int cost) {
++    if (cost>GWPlayer[player].coins) cost=GWPlayer[player].coins;
++    if (cost>0) PBAction(player,"loss",cost);
++}
++
++static inline void PBStarDelta(int player,int before) {
++    int delta=GWPlayer[player].stars-before;
++    if (delta) PBAction(player,"stars",delta);
++}
++
++static inline void PBBooTheft(int thief,int victim,int random,int last) {
++    if (thief<0 || thief>=4 || victim<0 || victim>=4 || thief==victim ||
++        GWPlayer[victim].stars<=0) return;
++    PBAction(thief,"stole",victim);
++    PBAction(victim,"robbed",thief);
++    if (random) {
++        if (last) PBAction(thief,"wrong",0);
++        if (GWPlayer[victim].stars==1) PBAction(victim,"firstloss",0);
++    }
++}
++
++// Snapshot both versions of Chance Time. A swap only credits its net gain.
++typedef struct { int stars[4], coins[4]; } PBFortuneState;
++static inline void PBFortuneStart(PBFortuneState *state) {
++    for (int i=0;i<4;i++) {
++        state->stars[i]=GWPlayer[i].stars;
++        state->coins[i]=GWPlayer[i].coins;
++    }
++}
++static inline void PBFortuneEnd(const PBFortuneState *state,int starsRecorded) {
++    for (int i=0;i<4;i++) {
++        int gain=GWPlayer[i].stars-state->stars[i];
++        if (gain>0) PBAction(i,"fortune",gain);
++        if (!starsRecorded) PBStarDelta(i,state->stars[i]);
++        int loss=state->coins[i]-GWPlayer[i].coins;
++        if (loss>0) PBAction(i,"loss",loss);
++    }
++}
++#endif
+--- a/src/REL/w01Dll/main.c
++++ b/src/REL/w01Dll/main.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/chaos.h"
+ #include "game/board/main.h"
+ #include "REL/board_executor.h"
+@@ -1229,6 +1230,7 @@
+     BoardPlayerExistCheck(eventPlayer, 1);
+     BoardSpacePosGet(0, endSpace, &spacePos);
+     GWPlayer[eventPlayer].space_curr = endSpace;
++    PBAction(eventPlayer,"coaster",0);
+     BoardPlayerPosSetV(eventPlayer, &spacePos);
+     CoasterMotKill(eventPlayer);
+     coasterDoneF = 1;
+@@ -1864,6 +1866,7 @@
+     if (work->time >= 55) {
+         BoardSpacePosGet(0, cupSpaceEnd, &spacePos);
+         GWPlayer[GWSystem.player_curr].space_curr = cupSpaceEnd;
++        PBAction(GWSystem.player_curr,"cups",0);
+         BoardPlayerPosSetV(GWSystem.player_curr, &spacePos);
+         BoardPlayerIdleSet(GWSystem.player_curr);
+         mdlId = mapObjMdlId[cupMapObj[cupSide][cupHookNo]];
+--- a/src/REL/w02Dll/roulette.c
++++ b/src/REL/w02Dll/roulette.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/chaos.h"
+ #include "REL/w02Dll.h"
+ #include "game/audio.h"
+@@ -85,6 +86,7 @@
+     W02MesExec(MAKE_MESSID(0x13, 0x01));
+     temp_r30 = fn_1_C108(temp_r29);
+     fn_1_CD04(temp_r30);
++    if (temp_r29<0 && temp_r30<0) PBAction(lbl_1_bss_388,"wheel",0);
+     BoardCameraViewSet(1);
+     BoardStatusShowSetAll(1);
+     BoardCameraMotionWait();
+--- a/src/REL/w03Dll/condor.c
++++ b/src/REL/w03Dll/condor.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "REL/w03Dll.h"
+ #include "game/board/main.h"
+ #include "game/board/model.h"
+@@ -506,6 +507,7 @@
+     BoardSpacePosGet(0, temp_r28, &sp2C);
+     BoardPlayerPosSetV(arg0, &sp2C);
+     GWPlayer[arg0].space_curr = var_r30;
++    PBAction(arg0,"condor",0);
+     BoardPlayerRotYSet(arg0, 180.0f);
+     BoardPlayerIdleSet(arg0);
+     HuPrcSleep(2);
+--- a/src/REL/w03Dll/river.c
++++ b/src/REL/w03Dll/river.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "REL/w03Dll.h"
+ #include "dolphin.h"
+ #include "game/board/main.h"
+@@ -448,6 +449,7 @@
+
+     BoardPlayerIdleSet(arg0);
+     GWPlayer[arg0].space_curr = temp_r29;
++    PBAction(arg0,"raft",0);
+     GWPlayer[arg0].space_prev = -1;
+     BoardPlayerPostTurnHookSet(arg0, fn_1_6698);
+     BoardWinCreate(2, MAKE_MESSID(22, 13), 2);
+--- a/src/REL/w04Dll/big_boo.c
++++ b/src/REL/w04Dll/big_boo.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/chaos.h"
+ #include "REL/w04Dll.h"
+ #include "game/audio.h"
+@@ -662,6 +663,7 @@
+             sp10[i] = BoardPlayerCoinsGet(i);
+         }
+         var_r27 += sp10[i];
++        PBForcedLoss(i,sp10[i]);
+         BoardPlayerCoinsAdd(i, -sp10[i]);
+         OSReport("%d:%dlost  ", i, sp10[i]);
+     }
+@@ -868,6 +870,7 @@
+         } else {
+             sp8[i] = 0;
+         }
++        if (sp8[i]) PBBooTheft(lbl_1_bss_282,i,0,0);
+         BoardPlayerStarsAdd(i, -sp8[i]);
+     }
+     OSReport("Total Star %d\n", var_r29);
+@@ -987,6 +990,7 @@
+                 }
+                 omVibrate(lbl_1_bss_282, 12, 0xC, 0);
+                 BoardPlayerStarsAdd(lbl_1_bss_282, 1);
++                PBAction(lbl_1_bss_282,"king",0);
+                 BoardModelVisibilitySet(lbl_1_bss_13C[i], 0);
+                 fn_1_A074(lbl_1_bss_134[i]);
+                 break;
+--- a/src/REL/w05Dll/dolphin.c
++++ b/src/REL/w05Dll/dolphin.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/chaos.h"
+ #include "REL/w05Dll.h"
+
+@@ -296,6 +297,7 @@
+     }
+     BoardCameraMoveSet(0);
+     GWPlayer[lbl_1_bss_68].space_curr = temp_r26;
++    PBAction(lbl_1_bss_68,"dock",temp_r26);
+     if (chosen >= 0) {
+     BoardPlayerMoveBetween(lbl_1_bss_68, temp_r26, exits[chosen]);
+     GWPlayer[lbl_1_bss_68].space_curr = exits[chosen];
+--- a/src/REL/w05Dll/hotel.c
++++ b/src/REL/w05Dll/hotel.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "REL/w05Dll.h"
+
+ #include "game/hu3d.h"
+@@ -130,6 +131,7 @@
+     BoardWinWait();
+     BoardWinKill();
+     if (var_r30 > 0) {
++        PBForcedLoss(lbl_1_bss_28,var_r30);
+         for (var_r31 = 0; (s32) var_r31 < var_r30; var_r31++) {
+             BoardPlayerCoinsAdd(lbl_1_bss_28, -1);
+             HuAudFXPlay(0xE);
+@@ -314,6 +316,7 @@
+         BoardWinWait();
+         BoardWinKill();
+-        
++
++        PBForcedLoss(lbl_1_bss_28,var_r28);
+         for (var_r31 = 0; var_r31 < var_r28; var_r31++) {
+             BoardPlayerCoinsAdd(lbl_1_bss_28, -1);
+             HuAudFXPlay(0xE);
+--- a/src/REL/w06Dll/fire.c
++++ b/src/REL/w06Dll/fire.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/chaos.h"
+ #include "REL/w06Dll.h"
+ #include "game/audio.h"
+@@ -236,6 +237,7 @@
+         if (temp_r3 != -1) {
+             temp_r29 = GWPlayer[i].items[temp_r3];
+             BoardPlayerItemRemove(i, temp_r3);
++            PBAction(i,"burn",0);
+             temp_r28 = BoardPlayerGetCharMess(i);
+             BoardWinCreate(0, MAKE_MESSID(48, 16), -1);
+             BoardWinInsertMesSet(temp_r28, 0);
+--- a/src/REL/w06Dll/bowser.c
++++ b/src/REL/w06Dll/bowser.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "REL/w06Dll.h"
+ #ifdef TARGET_PC
+ #include <stdlib.h>
+@@ -453,6 +454,7 @@
+     } else {
+         var_r26 = 6;
+     }
++    if (var_r28<0) PBForcedLoss(arg0,var_r30);
+     for (i = 0; i < var_r30; i++) {
+         BoardPlayerCoinsAdd(arg0, var_r28);
+         if (var_r28 == -1) {
+@@ -729,6 +731,7 @@
+         } else {
+             var_r27 = 6;
+         }
++        PBForcedLoss(arg0,var_r30);
+         for (i = 0; i < var_r30; i++) {
+             BoardPlayerCoinsAdd(arg0, -1);
+             HuAudFXPlay(0xE);
+--- a/src/game/board/player.c
++++ b/src/game/board/player.c
+@@ -1,4 +1,4 @@
+-#include "game/pb_board_actions.h"
++#include "game/pb_board_events.h"
+ #include "types.h"
+ #include "game/board/player.h"
+
+@@ -717,7 +717,9 @@
+
+ void BoardPlayerStarsAdd(s32 arg0, s32 arg1)
+ {
+-    GWStarsSet(arg0, (arg1 + GWStarsGet(arg0)));
++    int beforeStars=GWStarsGet(arg0);
++    GWStarsSet(arg0, (arg1 + beforeStars));
++    PBStarDelta(arg0,beforeStars);
+ }
+
+ void BoardPlayerSizeSet(s32 arg0, s32 arg1)
+@@ -830,6 +832,13 @@
+         omVibrate((s16)arg0, 0xC, 4, 2);
+         BoardItemPrevSet(-1);
+         PBAction(arg0,"turn",0);
++        if (arg0==0 && GWSystem.turn==1) {
++            for (int seat=0;seat<4;seat++) PBAction(seat,"initial",GWPlayer[seat].stars);
++        }
++        int experts=0;
++        for (int seat=0;seat<4;seat++)
++            if (seat!=arg0 && GWPlayerCfg[seat].iscom && GWPlayerCfg[seat].diff==3) experts++;
++        if (experts==3) PBAction(arg0,"expert",0);
+         BoardYourTurnExec(arg0);
+         megaDoubleDiceF = 0;
+         SetPlayerSizeAuto(arg0);
+@@ -2591,6 +2600,7 @@
+     }
+     if (sp12C) {
+         HuAudFXPlay(840);
++        for (int p=0;p<sp130;p++) PBForcedLoss(sp124[p],10);
+         for (coin = 0; coin < 10; coin++) {
+             for (i = 0; i < sp130; i++) {
+                 BoardPlayerCoinsAdd(sp124[i], -1);
+@@ -2795,6 +2805,7 @@
+             }
+             else {
+                 work->loss--;
++                PBForcedLoss(work->player,1);
+                 BoardPlayerCoinsAdd(work->player, -1);
+                 HuAudFXPlay(14);
+                 BoardPlayerCoinsAdd(work->gain_player, 1);
+--- a/src/game/board/boo.c
++++ b/src/game/board/boo.c
+@@ -1,4 +1,4 @@
+-#include "game/pb_board_actions.h"
++#include "game/pb_board_events.h"
+ #include "game/board/quick.h"
+ #include "game/board/chaos.h"
+ #include "game/board/boo.h"
+@@ -145,6 +145,7 @@
+
+ s8 lbl_801D41E2;
+ static s8 stealTarget;
++static int pbRandomTarget, pbThief;
+ static s8 stealType;
+ static s32 booKillF;
+ static u8 stealValue;
+@@ -249,6 +250,8 @@
+     s32 i;
+
+     stealType = arg0;
++    pbThief=temp_r29->unk02;
++    pbRandomTarget=0;
+     for (var_r26 = var_r30 = i = 0; i < 4; i++) {
+         if (i != temp_r29->unk02) {
+             var_r27 = i;
+@@ -268,6 +271,7 @@
+     }
+     if (PartyRuleEnabled(_CheckFlag(FLAG_ID_MAKE(1, 24)) ? RULE_House : RULE_Orb)) {
+         stealTarget = ChaosVictim(starChoiceEnable, stealAvail);
++        pbRandomTarget=1;
+     } else {
+         if (_CheckFlag(FLAG_ID_MAKE(1, 24))) {
+             var_r25 = BoardWinPortraitGet();
+@@ -296,6 +300,7 @@
+         BoardWinWait();
+         stealTarget = BoardWinChoiceGet();
+         if (stealTarget == 3) {
++            pbRandomTarget=1;
+             stealTarget = -1;
+             while (stealTarget == -1) {
+                 var_r30 = BoardRandMod(3);
+@@ -1052,6 +1057,7 @@
+             TakeBallCoin();
+         }
+         if (stealType == 1) {
++            PBBooTheft(pbThief,stealTarget,pbRandomTarget,BoardPlayerRankCalc(stealTarget)==3);
+             BoardPlayerStarsAdd(stealTarget, -1);
+             HuAudFXPlay(booSfxTbl[2][temp_r28]);
+             omVibrate(stealTarget, 12, 4, 2);
+@@ -1502,5 +1508,6 @@
+     if (BoardPlayerCoinsGet(stealTarget) < stealValue) {
+         stealValue = BoardPlayerCoinsGet(stealTarget);
+     }
++    PBForcedLoss(stealTarget,stealValue);
+     BoardPlayerCoinsAdd(stealTarget, -stealValue);
+ }
+--- a/src/game/board/basic_space.c
++++ b/src/game/board/basic_space.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/quick.h"
+ #include "game/audio.h"
+ #include "game/board/basic_space.h"
+@@ -195,6 +196,7 @@
+     BoardPlayerMotionShiftSet(player, 13, 0.0f, 4.0f, HU3D_MOTATTR_NONE);
+
+     // Remove coins to the player's inventory one at a time
++    PBForcedLoss(player,coins);
+     for (i = 0; i < coins; i++) {
+         BoardPlayerCoinsAdd(player, -1);
+         HuAudFXPlay(14);
+--- a/src/game/board/battle.c
++++ b/src/game/board/battle.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/randomizer.h"
+ #include "game/board/chaos.h"
+ #include "game/board/battle.h"
+@@ -386,6 +387,7 @@
+             var_r25 = coinTakeMax;
+         }
+         GWPlayer[i].coins_battle = var_r25;
++        PBForcedLoss(i,var_r25);
+     }
+     for (var_r29 = 0; var_r29 < coinTakeMax; var_r29++) {
+         for (var_r28 = i = 0; i < 4; i++) {
+--- a/src/game/board/bowser.c
++++ b/src/game/board/bowser.c
+@@ -1,4 +1,4 @@
+-#include "game/pb_board_actions.h"
++#include "game/pb_board_events.h"
+ #include "game/board/main.h"
+ #include "game/board/model.h"
+ #include "game/board/player.h"
+@@ -514,6 +514,7 @@
+         } else {
+             delay = 6;
+         }
++        PBForcedLoss(player,coin);
+         while(coin != 0 && BoardPlayerCoinsGet(player) != 0) {
+             BoardPlayerCoinsAdd(player, -1);
+             HuAudFXPlay(14);
+@@ -620,6 +621,7 @@
+     }
+     SetBowserState(4);
+     for(i=0; i<4; i++) {
++        PBForcedLoss(i,GWPlayer[i].coins-coin);
+         BoardPlayerCoinsSet(i, coin);
+     }
+     HuPrcSleep(60);
+@@ -1555,6 +1557,7 @@
+     } else {
+         BoardPlayerMotionShiftSet(eventPlayer, 12, 0.0f, 4.0f, HU3D_MOTATTR_NONE);
+     }
++    if (coin_inc<0) PBForcedLoss(eventPlayer,steal);
+     for(i=0; i<steal; i++) {
+         BoardPlayerCoinsAdd(eventPlayer, coin_inc);
+         if(coin_inc < 0) {
+@@ -1636,6 +1639,7 @@
+     } else {
+         delay = 6;
+     }
++    if (coin_inc<0) for (int p=0;p<4;p++) PBForcedLoss(p,steal);
+     for(i=0; i<steal; i++) {
+         for(j=0; j<4; j++) {
+             BoardPlayerCoinsAdd(j, coin_inc);
+--- a/src/game/board/fortune.c
++++ b/src/game/board/fortune.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/board/chaos.h"
+ #include "game/board/main.h"
+ #include "game/board/model.h"
+@@ -326,6 +327,8 @@
+
+ static void ConfigComFortune(void)
+ {
++    PBFortuneState before;
++    PBFortuneStart(&before);
+    if (Advanced(97,2,63)!=63 || PartyRuleEnabled(RULE_Fortune)) {
+        comPrize = Advanced(97,2,63)==63 ? ChaosPick(6) : AllowedIndex(Advanced(97,2,63),ChaosPick(60));
+        comPlayer1 = ChaosPick(4);
+@@ -390,6 +393,7 @@
+            ComFortuneSwapStar(comPlayer1, comPlayer2);
+            break;
+    }
++    PBFortuneEnd(&before,comPrize==1 || comPrize==4);
+ }
+
+ static void ComFortuneAddStar(s32 player1, s32 player2, s32 max_stars)
+--- a/src/REL/m444dll/main.c
++++ b/src/REL/m444dll/main.c
+@@ -1,3 +1,4 @@
++#include "game/pb_board_events.h"
+ #include "game/disp.h"
+ #include "game/hsfex.h"
+ #include "game/hu3d.h"
+@@ -95,8 +96,10 @@
+ void fn_1_6EDC(omObjData *object);
+ void fn_1_7290(omObjData *object);
+
++static PBFortuneState pbBefore;
+ void ObjectSetup(void)
+ {
++    PBFortuneStart(&pbBefore);
+     s32 light;
+     OSReport("******* M444 ObjectSetup *********\n");
+     lbl_1_bss_308 = omInitObjMan(50, 8192);
+@@ -1370,6 +1373,7 @@
+         HuPrcVSleep();
+     }
+     BoardStatusKill();
++    if (!omSysExitReq) PBFortuneEnd(&pbBefore,0);
+     omOvlReturnEx(1, 1);
+     HuPrcEnd();
+ }

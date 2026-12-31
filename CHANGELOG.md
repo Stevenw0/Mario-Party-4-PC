@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 (Windows x64)
+
+* Track 75 local achievements in five languages across Boards, Story, Minigames, Chaos and Ultimate Chaos. Check progress in F1 → Achievements or My results → Achievements.
+* Show grey, yellow and green status labels and notifications. Standalone minigames report their awards when the launcher returns.
+* Turn on local statistics by default for new profiles. Existing choices and profile histories are preserved.
+* Include the optional RecompAchievements SDK. Sharing is off by default. Normal play no longer forces Casual mode. Unlock everything and restored turns still mark a session Casual.
+* The RecompLauncher catalog is under review. Live account synchronization and Ranked eligibility are unverified.
+
+## 0.2.0-dev.2 (Windows x64 preview)
+
+* Open F1 → Achievements for a read-only view of the primary profile's 75 goals in five categories and five languages.
+* Distinguish Not earned, In progress and Earned with grey, yellow and green labels.
+* Show achievement notifications in game for received results and in the launcher after standalone minigames.
+* Enable local tracking by default while preserving saved preferences. RecompLauncher sharing remains optional and disabled by default.
+
+## 0.2.0-dev.1 (Windows x64 preview)
+
+* Track 73 gameplay achievements and two milestones per local profile in five languages. Halfway to the Party requires 37 base achievements and Superstars requires all 73.
+* View progress under My results → Achievements. Sharing through RecompLauncher is optional and off by default. This preview uses Casual mode.
+* Repeated wins still advance local totals. The launcher suppresses duplicate SDK events within a session.
+* See [achievement testing and limitations](docs/Achievements.md) before testing.
+
 ## 0.1.4
 
 * Turn on **Settings → General → Unlock everything** to access boards, minigames, gifts, music and CPU difficulties. The option defaults to off. Online, the host decides for the session.

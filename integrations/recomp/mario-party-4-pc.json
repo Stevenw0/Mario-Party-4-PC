@@ -1,0 +1,610 @@
+{
+  "format": 1,
+  "game": "mario-party-4-pc",
+  "source": "events",
+  "versions": ">=0.2.0",
+  "achievements": [
+    {
+      "id": 1,
+      "title": "First Win",
+      "description": "Win a minigame solo or as part of a team.",
+      "points": 5,
+      "event": "mp4_first_win",
+      "icon": "trophy:cyan"
+    },
+    {
+      "id": 2,
+      "title": "Five Minigames",
+      "description": "Finish 5 different minigames.",
+      "points": 5,
+      "event": "mp4_five_games",
+      "icon": "medal:cyan"
+    },
+    {
+      "id": 3,
+      "title": "Hundred Coins",
+      "description": "Earn 100 coins across minigames.",
+      "points": 10,
+      "event": "mp4_hundred_coins",
+      "icon": "coins:cyan"
+    },
+    {
+      "id": 4,
+      "title": "Board Victory",
+      "description": "Finish first on a board.",
+      "points": 10,
+      "event": "mp4_board_win",
+      "icon": "crown:blue"
+    },
+    {
+      "id": 5,
+      "title": "All Six Boards",
+      "description": "Finish a game on all 6 boards.",
+      "points": 25,
+      "event": "mp4_six_boards",
+      "icon": "map:blue"
+    },
+    {
+      "id": 6,
+      "title": "First Present",
+      "description": "Earn a present in Story Mode.",
+      "points": 5,
+      "event": "mp4_first_present",
+      "icon": "gift:pink"
+    },
+    {
+      "id": 7,
+      "title": "Park Champion",
+      "description": "Win the Toad board in Story Mode.",
+      "points": 5,
+      "event": "mp4_park_champion",
+      "icon": "flag:pink"
+    },
+    {
+      "id": 8,
+      "title": "Place Your Bets",
+      "description": "Win the Goomba board in Story Mode.",
+      "points": 5,
+      "event": "mp4_place_your_bets",
+      "icon": "dice:pink"
+    },
+    {
+      "id": 9,
+      "title": "Heart of the Jungle",
+      "description": "Win the Shy Guy board in Story Mode.",
+      "points": 5,
+      "event": "mp4_heart_of_the_jungle",
+      "icon": "compass:pink"
+    },
+    {
+      "id": 10,
+      "title": "Fearless",
+      "description": "Win the Boo board in Story Mode.",
+      "points": 5,
+      "event": "mp4_fearless",
+      "icon": "ghost:pink"
+    },
+    {
+      "id": 11,
+      "title": "Beach Champion",
+      "description": "Win the Koopa board in Story Mode.",
+      "points": 5,
+      "event": "mp4_beach_champion",
+      "icon": "sun:pink"
+    },
+    {
+      "id": 12,
+      "title": "At the Castle Gates",
+      "description": "Clear the first five Story boards with one character.",
+      "points": 10,
+      "event": "mp4_castle_gates",
+      "icon": "castle:pink",
+      "type": "progression"
+    },
+    {
+      "id": 13,
+      "title": "Happy Birthday!",
+      "description": "Defeat Bowser in the Story finale.",
+      "points": 25,
+      "event": "mp4_happy_birthday",
+      "icon": "gift:gold",
+      "type": "win"
+    },
+    {
+      "id": 16,
+      "title": "Triple Bonus",
+      "description": "Get all three bonus stars on one Story board. Shared stars count.",
+      "points": 10,
+      "event": "mp4_triple_bonus",
+      "icon": "star:pink"
+    },
+    {
+      "id": 19,
+      "title": "Hard Mode Hero",
+      "description": "Complete Story Mode on Hard or higher.",
+      "points": 25,
+      "event": "mp4_hard_mode_hero",
+      "icon": "skull:pink"
+    },
+    {
+      "id": 22,
+      "title": "Thrill Seeker",
+      "description": "Ride the coaster and the teacups in one party on Toad’s board.",
+      "points": 10,
+      "event": "mp4_thrill_seeker",
+      "icon": "bolt:blue"
+    },
+    {
+      "id": 24,
+      "title": "No More Bets",
+      "description": "Hit the star bonus on Goomba’s roulette without paying for an advantage.",
+      "points": 10,
+      "event": "mp4_no_more_bets",
+      "icon": "star:blue"
+    },
+    {
+      "id": 26,
+      "title": "By Air and Water",
+      "description": "Ride the condor and the raft in one party on Shy Guy’s board.",
+      "points": 10,
+      "event": "mp4_by_air_and_water",
+      "icon": "compass:blue"
+    },
+    {
+      "id": 28,
+      "title": "The Big Scare",
+      "description": "Have Big Boo steal at least one star for you.",
+      "points": 10,
+      "event": "mp4_the_big_scare",
+      "icon": "ghost:blue"
+    },
+    {
+      "id": 30,
+      "title": "Dolphin Rider",
+      "description": "Reach two different docks by dolphin in one party on Koopa’s board.",
+      "points": 10,
+      "event": "mp4_dolphin_rider",
+      "icon": "anchor:blue"
+    },
+    {
+      "id": 31,
+      "title": "Castle Conqueror",
+      "description": "Win on Bowser’s board in Party Mode.",
+      "points": 5,
+      "event": "mp4_castle_conqueror",
+      "icon": "castle:blue"
+    },
+    {
+      "id": 32,
+      "title": "Trial by Fire",
+      "description": "Lose an item to Bowser’s statue and win that party.",
+      "points": 10,
+      "event": "mp4_trial_by_fire",
+      "icon": "flame:blue"
+    },
+    {
+      "id": 43,
+      "title": "Perfect Party",
+      "description": "Win 5 end-of-turn minigames in a row in one board game. Coin rounds are skipped.",
+      "points": 25,
+      "event": "mp4_perfect_party",
+      "icon": "trophy:gold"
+    },
+    {
+      "id": 44,
+      "title": "All-Rounder",
+      "description": "Win a free-for-all, a 1 vs. 3 and a 2 vs. 2 minigame in the same party.",
+      "points": 10,
+      "event": "mp4_all_rounder",
+      "icon": "target:cyan"
+    },
+    {
+      "id": 45,
+      "title": "One Against All",
+      "description": "Win 5 times as the solo player in 1 vs. 3.",
+      "points": 10,
+      "event": "mp4_one_against_all",
+      "icon": "swords:cyan"
+    },
+    {
+      "id": 47,
+      "title": "Versatile Winner",
+      "description": "Win 10 different minigames.",
+      "points": 10,
+      "event": "mp4_versatile_winner",
+      "icon": "medal:cyan"
+    },
+    {
+      "id": 50,
+      "title": "High Stakes",
+      "description": "Win a Battle with at least 80 coins in the pot.",
+      "points": 10,
+      "event": "mp4_high_stakes",
+      "icon": "coins:cyan"
+    },
+    {
+      "id": 52,
+      "title": "Party Regular",
+      "description": "Win 50 minigames.",
+      "points": 10,
+      "event": "mp4_party_regular",
+      "icon": "award:cyan"
+    },
+    {
+      "id": 53,
+      "title": "Majority Rules",
+      "description": "Win over half the end-of-turn games in a game of 10+ turns. Coin rounds are skipped.",
+      "points": 10,
+      "event": "mp4_majority_rules",
+      "icon": "crown:cyan"
+    },
+    {
+      "id": 54,
+      "title": "Team Spirit",
+      "description": "Win 20 two-on-two minigames.",
+      "points": 10,
+      "event": "mp4_team_spirit",
+      "icon": "together:cyan"
+    },
+    {
+      "id": 55,
+      "title": "Free-for-All",
+      "description": "Win 20 free-for-all minigames.",
+      "points": 10,
+      "event": "mp4_free_for_all",
+      "icon": "sword:cyan"
+    },
+    {
+      "id": 56,
+      "title": "Both Sides",
+      "description": "Win on both sides of 1 vs. 3 in one board game.",
+      "points": 10,
+      "event": "mp4_both_sides",
+      "icon": "shield:cyan"
+    },
+    {
+      "id": 57,
+      "title": "The Last Word",
+      "description": "Win the final minigame and the board.",
+      "points": 10,
+      "event": "mp4_last_word",
+      "icon": "flag:cyan"
+    },
+    {
+      "id": 59,
+      "title": "Battle Veteran",
+      "description": "Win 5 Battle minigames.",
+      "points": 10,
+      "event": "mp4_battle_veteran",
+      "icon": "bomb:cyan"
+    },
+    {
+      "id": 60,
+      "title": "Outsmarted",
+      "description": "Win a free-for-all against 3 Expert CPUs.",
+      "points": 10,
+      "event": "mp4_outsmarted",
+      "icon": "crosshair:cyan"
+    },
+    {
+      "id": 61,
+      "title": "Grand Tour",
+      "description": "Finish 30 different minigames.",
+      "points": 10,
+      "event": "mp4_grand_tour",
+      "icon": "map:cyan"
+    },
+    {
+      "id": 62,
+      "title": "Crowd Favorite",
+      "description": "Earn the minigame bonus star on 3 different boards.",
+      "points": 10,
+      "event": "mp4_crowd_favorite",
+      "icon": "star:cyan"
+    },
+    {
+      "id": 63,
+      "title": "Express Delivery",
+      "description": "Use a Magic Lamp and buy the star on arrival.",
+      "points": 5,
+      "event": "mp4_express_delivery",
+      "icon": "magic:green"
+    },
+    {
+      "id": 64,
+      "title": "Secret Passage",
+      "description": "Take a Mini-only shortcut.",
+      "points": 5,
+      "event": "mp4_secret_passage",
+      "icon": "key:green"
+    },
+    {
+      "id": 65,
+      "title": "Steamroller",
+      "description": "Squash two different opponents in one Mega move.",
+      "points": 10,
+      "event": "mp4_steamroller",
+      "icon": "bolt:green"
+    },
+    {
+      "id": 67,
+      "title": "Nice Try, Boo!",
+      "description": "Stop a Boo theft with the flashlight.",
+      "points": 5,
+      "event": "mp4_nice_try_boo",
+      "icon": "shield:green"
+    },
+    {
+      "id": 68,
+      "title": "Full Hands",
+      "description": "Fill three empty slots from one Item Bag.",
+      "points": 5,
+      "event": "mp4_full_hands",
+      "icon": "gift:green"
+    },
+    {
+      "id": 70,
+      "title": "Jackpot",
+      "description": "Win first prize in either lottery game.",
+      "points": 10,
+      "event": "mp4_jackpot",
+      "icon": "coins:green"
+    },
+    {
+      "id": 72,
+      "title": "Well Equipped",
+      "description": "Use five different item types in one party.",
+      "points": 10,
+      "event": "mp4_well_equipped",
+      "icon": "build:green"
+    },
+    {
+      "id": 73,
+      "title": "Trust the Dice",
+      "description": "Finish Chaos with all 24 interactions always on.",
+      "points": 5,
+      "event": "mp4_trust_the_dice",
+      "icon": "dice:purple"
+    },
+    {
+      "id": 74,
+      "title": "Karma",
+      "description": "In Chaos, use Boo to steal a star back from a player who stole one from you in the same party.",
+      "points": 10,
+      "event": "mp4_karma",
+      "icon": "ghost:purple"
+    },
+    {
+      "id": 75,
+      "title": "Wrong Target",
+      "description": "In Chaos, have Boo randomly target the last player and steal a star.",
+      "points": 5,
+      "event": "mp4_wrong_target",
+      "icon": "target:purple"
+    },
+    {
+      "id": 76,
+      "title": "Fortune’s Favorite",
+      "description": "Gain two stars from Fortune spaces in one Chaos party.",
+      "points": 10,
+      "event": "mp4_fortunes_favorite",
+      "icon": "sparkles:purple"
+    },
+    {
+      "id": 77,
+      "title": "Chaos King",
+      "description": "Win a 20-turn Chaos party with all 24 interactions set to 100%.",
+      "points": 25,
+      "event": "mp4_chaos_king",
+      "icon": "crown:gold"
+    },
+    {
+      "id": 78,
+      "title": "Against All Odds",
+      "description": "Win Chaos after entering the final 5 turns in last place. Minimum 10 turns.",
+      "points": 25,
+      "event": "mp4_against_all_odds",
+      "icon": "fast:purple"
+    },
+    {
+      "id": 81,
+      "title": "Rough Start",
+      "description": "Lose your first star to a random Boo theft and still win that Chaos party.",
+      "points": 10,
+      "event": "mp4_rough_start",
+      "icon": "heart:purple"
+    },
+    {
+      "id": 82,
+      "title": "Chaos Explorer",
+      "description": "Win on 3 boards with default Chaos rules.",
+      "points": 10,
+      "event": "mp4_chaos_explorer",
+      "icon": "compass:purple"
+    },
+    {
+      "id": 83,
+      "title": "Mushroom Jackpot",
+      "description": "Get a Magic Lamp on a Mushroom space with the default Ultimate Chaos item pool.",
+      "points": 5,
+      "event": "mp4_mushroom_jackpot",
+      "icon": "magic:red"
+    },
+    {
+      "id": 84,
+      "title": "Bowser’s Playground",
+      "description": "Finish the Bowser Hell preset unchanged.",
+      "points": 10,
+      "event": "mp4_bowsers_playground",
+      "icon": "skull:red"
+    },
+    {
+      "id": 85,
+      "title": "Escape from Hell",
+      "description": "Win a 20-turn game with Bowser Hell unchanged.",
+      "points": 50,
+      "event": "mp4_escape_from_hell",
+      "icon": "flame:gold"
+    },
+    {
+      "id": 86,
+      "title": "Bankruptcy Simulator",
+      "description": "Lose 100 coins in one Ultimate Chaos party, excluding purchases and voluntary payments.",
+      "points": 10,
+      "event": "mp4_bankruptcy_simulator",
+      "icon": "coins:red"
+    },
+    {
+      "id": 87,
+      "title": "From Nothing",
+      "description": "Start Ultimate Chaos with no coins or stars and finish with 5 or more stars.",
+      "points": 25,
+      "event": "mp4_from_nothing",
+      "icon": "star:red"
+    },
+    {
+      "id": 89,
+      "title": "Triple Trouble",
+      "description": "Trigger Bowser on three consecutive turns of your own in Ultimate Chaos.",
+      "points": 10,
+      "event": "mp4_triple_trouble",
+      "icon": "bomb:red"
+    },
+    {
+      "id": 90,
+      "title": "No Shopping Required",
+      "description": "Win Ultimate Chaos with shops enabled and no shop purchases. Buying stars is allowed.",
+      "points": 10,
+      "event": "mp4_no_shopping_required",
+      "icon": "gem:red"
+    },
+    {
+      "id": 91,
+      "title": "Unpredictable",
+      "description": "Win 5 seeds with one official Ultimate Chaos preset.",
+      "points": 25,
+      "event": "mp4_unpredictable",
+      "icon": "dice:red"
+    },
+    {
+      "id": 92,
+      "title": "Master of Chaos",
+      "description": "Win all 6 boards with default Ultimate Chaos rules.",
+      "points": 50,
+      "event": "mp4_master_of_chaos",
+      "icon": "crown:gold"
+    },
+    {
+      "id": 94,
+      "title": "Minefield",
+      "description": "Win Ultimate Chaos after triggering Bowser on at least three of your turns.",
+      "points": 10,
+      "event": "mp4_minefield",
+      "icon": "bomb:red"
+    },
+    {
+      "id": 96,
+      "title": "Run It Back",
+      "description": "After losing, win with the same board, seed and Ultimate Chaos rules.",
+      "points": 10,
+      "event": "mp4_run_it_back",
+      "icon": "endless:red"
+    },
+    {
+      "id": 97,
+      "title": "No Safety Net",
+      "description": "Win Ultimate Chaos in 20+ turns without starting stars or bonus stars enabled.",
+      "points": 10,
+      "event": "mp4_no_safety_net",
+      "icon": "shield:red"
+    },
+    {
+      "id": 98,
+      "title": "Series Champion",
+      "description": "Win a local Marathon, Tournament or Sudden Death competition.",
+      "points": 10,
+      "event": "mp4_series_champion",
+      "icon": "trophy:orange"
+    },
+    {
+      "id": 99,
+      "title": "Going the Distance",
+      "description": "Win a Marathon of at least 10 rounds.",
+      "points": 10,
+      "event": "mp4_going_the_distance",
+      "icon": "timer:orange"
+    },
+    {
+      "id": 101,
+      "title": "Straight Through",
+      "description": "Win a Tournament without a tiebreaker.",
+      "points": 10,
+      "event": "mp4_straight_through",
+      "icon": "flag:orange"
+    },
+    {
+      "id": 102,
+      "title": "First Strike",
+      "description": "Win Sudden Death in the first round.",
+      "points": 5,
+      "event": "mp4_first_strike",
+      "icon": "bolt:orange"
+    },
+    {
+      "id": 103,
+      "title": "Triple Crown",
+      "description": "Win a Marathon, a Tournament and Sudden Death.",
+      "points": 25,
+      "event": "mp4_triple_crown",
+      "icon": "crown:gold"
+    },
+    {
+      "id": 104,
+      "title": "Star Tycoon",
+      "description": "Finish with at least 5 stars after subtracting starting stars. Bonus stars count.",
+      "points": 25,
+      "event": "mp4_star_tycoon",
+      "icon": "star:blue"
+    },
+    {
+      "id": 106,
+      "title": "Unbreakable",
+      "description": "Beat three Expert CPUs without losing a star. Earn at least one before bonuses.",
+      "points": 25,
+      "event": "mp4_unbreakable",
+      "icon": "shield:blue"
+    },
+    {
+      "id": 108,
+      "title": "Wire to Wire",
+      "description": "Lead alone after every turn and win. Minimum 10 turns.",
+      "points": 50,
+      "event": "mp4_wire_to_wire",
+      "icon": "flag:blue"
+    },
+    {
+      "id": 110,
+      "title": "Party Master",
+      "description": "Win on one board in all 3 default modes, 20+ turns each.",
+      "points": 50,
+      "event": "mp4_party_master",
+      "icon": "trophy:gold"
+    },
+    {
+      "id": 111,
+      "title": "Halfway to the Party",
+      "description": "Earn at least 37 of the 73 base achievements.",
+      "points": 25,
+      "event": "mp4_halfway",
+      "icon": "medal:blue"
+    },
+    {
+      "id": 112,
+      "title": "Superstars",
+      "description": "Earn all 73 base achievements.",
+      "points": 50,
+      "event": "mp4_superstars",
+      "icon": "crown:gold"
+    }
+  ]
+}
