@@ -73,6 +73,12 @@ sealed partial class Room {
         Console.WriteLine($"PASS {ip} pause, delay, repeated request, CPU={cpu} divergence={mismatch}");
     }
     static async Task Main(){
+        Require(CanRead(PalReturn,PalPublic020,Simulation) && CanRead(WinReturn,WinPublic020,Simulation),"Read previous online turns");
+        Require(!CanRead(PalReturn,WinPublic020,Simulation) && !CanRead(PalPublic020,PalReturn,Simulation),"No cross-region or backward migration");
+        Require(!Compatible(PalReturn,PalPublic020,Simulation),"Do not mix online result transitions");
+        var eof=new EndOfStreamException("private;data");
+        Require(new Room().FailureDetail("pipe",eof,-1073741819)=="host pipe EndOfStreamException game=0xC0000005","Native exit code");
+        Require(new Room{Invite="private"}.FailureDetail("network",eof,null)=="guest network EndOfStreamException game=running","Guest network EOF");
         byte[] seats=new byte[444];
         for(int i=0;i<4;i++){
             seats[256+48*i]=(byte)(3-i);

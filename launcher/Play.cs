@@ -232,6 +232,12 @@ sealed partial class Room {
             await pipe.WriteAsync(result,Token);
         }
     }
+    string FailureDetail(string stage,Exception error,int? exitCode){
+        // Keep private paths, invitations and arbitrary exception messages out of CSVs.
+        string code=exitCode.HasValue?$"0x{exitCode.Value:X8}":"running";
+        string detail=error is System.Net.Quic.QuicException q?$" {q.QuicError} {q.ApplicationErrorCode}":"";
+        return $"{(Host?"host":"guest")} {stage} {error.GetType().Name}{detail} game={code}";
+    }
     async Task Play(){
         string id=Guid.NewGuid().ToString("N");
 #if LINUX
@@ -300,11 +306,15 @@ sealed partial class Room {
         var network=Transport();
         var game=Pump(pipe,proc);
         var exit=proc.WaitForExitAsync();
+        string stage="session";
         try{
             var first=await Task.WhenAny(game,network,exit);
+            stage=first==network?"network":first==game?"pipe":"process";
             if(first==exit && !game.IsCompleted) throw new IOException($"Jeu arrêté (code {proc.ExitCode})");
             await first;
+            stage=first==game?"network":"pipe";
             await Task.WhenAll(game,network);
+            stage="shutdown";
             // Play and data exchange have both finished. Keep the final score
             // separate from the time needed to release graphics resources.
             Stop.CancelAfter(Timeout.InfiniteTimeSpan);
@@ -328,7 +338,18 @@ sealed partial class Room {
             Sample("fin",lastScene,privateBytes);
             Status(string.Format(T("Session terminée · {0} images · pic mesuré {1} Mio","Session ended · {0} frames · peak {1} MiB"),Frames,Peak>>20));
         }catch(Exception e){
+            // Capture the first failing channel before cleanup closes the other one.
+            if(e is not OperationCanceledException){
+                if(stage=="pipe" && e is IOException && !proc.HasExited)
+                    await Task.WhenAny(exit,Task.Delay(500));
+                Sample(FailureDetail(stage,e,proc.HasExited?proc.ExitCode:null),lastScene,privateBytes);
+            }
             Sample(e is OperationCanceledException ? "annulation" : e is InvalidDataException ? "divergence" : "interruption",lastScene,privateBytes);
+            if(e is EndOfStreamException && stage=="network")
+                throw new IOException(T("Flux réseau fermé par l’autre PC.","Network stream closed by the other PC."),e);
+            if(e is EndOfStreamException && stage=="pipe")
+                throw new IOException(T("Communication avec le jeu local interrompue.","Lost contact with the local game.")+
+                    (proc.HasExited?$" (0x{proc.ExitCode:X8})":""),e);
             throw;
         }finally{
             Stop.Cancel();

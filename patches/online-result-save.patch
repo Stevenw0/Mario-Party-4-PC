@@ -1,0 +1,23 @@
+--- a/src/REL/resultDll/main.c
++++ b/src/REL/resultDll/main.c
+@@ -1,3 +1,6 @@
+ #include "dolphin.h"
++#ifdef TARGET_PC
++#include <stdlib.h>
++#endif
+ #include "game/armem.h"
+ #include "game/audio.h"
+@@ -217,7 +220,13 @@
+     }
+     HuAudSeqAllFadeOut(1000);
+     WipeColorSet(255, 255, 255);
++#ifdef TARGET_PC
++    // Online uses synchronized turn checkpoints. Local card settings and I/O
++    // must not change the duration of the transition back to the board.
++    if (!getenv("PB_ONLINE_PIPE") && GWSaveModeGet() != 1 && SLSaveFlagGet()) {
++#else
+     if (GWSaveModeGet() != 1 && SLSaveFlagGet()) {
++#endif
+         WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 30);
+         while (WipeStatGet()) {
+             HuPrcVSleep();

@@ -69,6 +69,7 @@ git -C partyboard apply --ignore-space-change ../patches/achievement-actions.pat
 git -C partyboard apply --ignore-space-change ../patches/achievement-board-events.patch
 git -C partyboard apply --ignore-space-change ../patches/achievement-overlay.patch
 git -C partyboard apply --ignore-space-change ../patches/public-ui.patch
+git -C partyboard apply --ignore-space-change ../patches/online-result-save.patch
 ./Build.ps1 -Configure
 ./launcher/compile.ps1 -Production
 ```

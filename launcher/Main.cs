@@ -38,6 +38,7 @@ class Program {
     var invite=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     Room[] group=Enumerable.Range(0,int.Parse(args[1])).Select(i=>new Room{
         Folder=Path.GetFullPath(Path.Combine(args[0],i.ToString())),Test=true,CompactTextures=i==1 && Environment.GetEnvironmentVariable("MP_COMPARE")=="1",
+        UnlockAll=i==0 && Environment.GetEnvironmentVariable("MP_TEST_UNLOCK_ALL")=="1",
         Rules=Environment.GetEnvironmentVariable("MP_TEST_MODE")??"C",Port=int.Parse(args[2]),Computers=int.Parse(args[1]),Game=int.Parse(args[3]),
         Seats=int.Parse(args[4]),Nick="PC"+i,Share=v=>invite.TrySetResult(v),
         Relay=args.Length>5 && args[5]=="relay" ? "127.0.0.1:"+(int.Parse(args[2])+1) : "",

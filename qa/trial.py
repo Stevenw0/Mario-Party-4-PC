@@ -20,6 +20,13 @@ for i in range(int(sys.argv[2])):
   if f.suffix in ('.dll','.exe'):shutil.copy2(f,d)
  shutil.copytree(src/'res',d/'res')
  (d/'portable.flag').touch()
+ # Reproduce asymmetric native save settings without opening the real card in-game.
+ card=os.getenv('MP_QA_CARD_'+str(i))
+ if card:
+  source=Path(card).resolve(strict=True)
+  if source.name not in ('MemoryCardA.EUR-Ultimate.raw','MemoryCardA.USA-Ultimate.raw'):
+   raise ValueError('Expected an Ultimate Chaos test card')
+  shutil.copyfile(source,d/'profile'/source.name)
  if i==0 and os.getenv('MP_QA_RESUME'):
   source=Path(os.environ['MP_QA_RESUME']).resolve(strict=True)
   if source.suffix!='.mp4turn' or source.parent.name not in ('Tours','Tours-Chaos1','Tours-Perso'):

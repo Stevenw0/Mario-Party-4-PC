@@ -98,14 +98,18 @@ sealed partial class Room {
     const string PalResumeHistory="D0092E011208BECCC83E1D530B3E1F565CED768FE0BEB4FFD0FAD0E69E5A78E2";
     const string WinCaptions="67E905D6F86F2765F12299CC15E73F3A11851AEC0B0D2827B2498F450761FB04";
     const string PalCaptions="DB84F39D90CCA832F37A682531D30C075764773D53A61B248EE18CC1C7D8C3BC";
+    const string WinPublic020="B2FE74BDCA11CA26388F95D3246923537F4D728124D47E5D56144DE0BD9A1481";
+    const string PalPublic020="CADDD9D0A0793F29E66FAA09F1191D99EAF1B52C69B8EC8242A65BEC443F76A2";
+    const string WinReturn="95DC6122800613E3C6A012BC9E31304D2F3FD101393B189E060D1C27AF011931";
+    const string PalReturn="68B65588773DE593507741A4DB5647A9FC350E39FB8DF009C219D0982DC8215D";
     const string WinPublic014="A4C885C83247CD26F3787DCDA6E25D9E0A0868F7F416922A7408DC0F3EEC4715";
     const string PalPublic014="3A630424C70B966E83B2598FC9A21A6EDB1CB7B4DAB34853692996F901195DB2";
     const string WinProgress="A80E2C8332C18C43F762E952530AA1B53755E0E001CDAA9170AFEED350DD1F55";
     const string PalProgress="3A5818D141CD3A9C1E1F2C087364751178852F3F565DB0A94CF0FA7376BD1B60";
     const string WinPublic013="CFCEAB2893FDBF13980C5779A3B227F540D9A4AC2DAF655D2844A52F469C56AE";
     const string PalPublic013="0B52D67101B0E5CE47F001C624A1DB986873172D10155F968A780DA7411692E4";
-    static readonly string[] EuropeRevisions={PalEurope,PalStats,PalResults,PalBowser,PalPiano,PalWide,PalPanels,PalQuality,PalTitles,PalUltra,PalEdges,PalLimits,PalLobby,PalUltimate,PalEconomy,PalAdvanced,PalPrefs,PalPublic012,PalWideTitle,PalWideSelect,PalWideHub,PalWideMovies,PalWideStory,PalResumeHistory,PalCaptions,PalPublic013,PalProgress,PalPublic014};
-    static readonly string[] WindowsRevisions={Win7,Win8,Win9,WinRandom,WinSeries,WinQuick,WinPacks,WinEurope,WinStats,WinResults,WinBowser,WinPiano,WinWide,WinPanels,WinQuality,WinTitles,WinUltra,WinEdges,WinLimits,WinLobby,WinUltimate,WinEconomy,WinAdvanced,WinPrefs,WinPublic012,WinWideTitle,WinWideSelect,WinWideHub,WinWideMovies,WinWideStory,WinResumeHistory,WinCaptions,WinPublic013,WinProgress,WinPublic014};
+    static readonly string[] EuropeRevisions={PalEurope,PalStats,PalResults,PalBowser,PalPiano,PalWide,PalPanels,PalQuality,PalTitles,PalUltra,PalEdges,PalLimits,PalLobby,PalUltimate,PalEconomy,PalAdvanced,PalPrefs,PalPublic012,PalWideTitle,PalWideSelect,PalWideHub,PalWideMovies,PalWideStory,PalResumeHistory,PalCaptions,PalPublic013,PalProgress,PalPublic014,PalPublic020,PalReturn};
+    static readonly string[] WindowsRevisions={Win7,Win8,Win9,WinRandom,WinSeries,WinQuick,WinPacks,WinEurope,WinStats,WinResults,WinBowser,WinPiano,WinWide,WinPanels,WinQuality,WinTitles,WinUltra,WinEdges,WinLimits,WinLobby,WinUltimate,WinEconomy,WinAdvanced,WinPrefs,WinPublic012,WinWideTitle,WinWideSelect,WinWideHub,WinWideMovies,WinWideStory,WinResumeHistory,WinCaptions,WinPublic013,WinProgress,WinPublic014,WinPublic020,WinReturn};
     static bool CanRead(string current,string source,string simulation){
         bool Upgrade(string[] versions){
             int prior=Array.IndexOf(versions,source);
